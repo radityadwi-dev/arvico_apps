@@ -1,81 +1,54 @@
 <template>
-  <q-layout view="lHh Lpr lFf">
-    <q-header elevated>
-      <q-toolbar>
-        <q-btn flat dense round icon="menu" aria-label="Menu" @click="toggleLeftDrawer" />
-
-        <q-toolbar-title> Quasar App </q-toolbar-title>
-
-        <div>Quasar v{{ $q.version }}</div>
+  <q-layout view="lHh LpR fFf" class="app-shell">
+    <q-header class="bg-white text-dark app-header">
+      <q-toolbar class="q-px-lg">
+        <q-btn
+          flat
+          round
+          dense
+          icon="menu"
+          aria-label="Buka sidebar"
+          @click="drawerOpen = !drawerOpen"
+        />
+        <div class="toolbar-title">Inventory workspace</div>
+        <q-space />
+        <q-btn flat round icon="notifications_none" color="grey-7"><q-badge floating color="negative" rounded label="3" /></q-btn>
+        <q-avatar color="primary" text-color="white" size="38px" class="q-ml-md">AR</q-avatar>
       </q-toolbar>
     </q-header>
-
-    <q-drawer v-model="leftDrawerOpen" show-if-above bordered>
-      <q-list>
-        <q-item-label header> Essential Links </q-item-label>
-
-        <EssentialLink v-for="link in linksList" :key="link.label" v-bind="link" />
+    <q-drawer
+      v-model="drawerOpen"
+      show-if-above
+      bordered
+      :width="250"
+      class="bg-white"
+    >
+      <div class="brand q-pa-lg"><div class="brand-mark">A</div><div><div class="brand-name">ARVICO</div><div class="brand-subtitle">STOCK CONTROL</div></div></div>
+      <div class="nav-label q-px-lg q-pt-md q-pb-sm">Workspace</div>
+      <q-list padding>
+        <q-item
+          v-for="item in menu"
+          :key="item.to"
+          clickable
+          v-ripple
+          :to="item.to"
+          :exact="item.to === '/'"
+          active-class="nav-active"
+          @click="drawerOpen = false"
+        >
+          <q-item-section avatar><q-icon :name="item.icon" size="20px" /></q-item-section><q-item-section>{{ item.label }}</q-item-section>
+        </q-item>
       </q-list>
+      <div class="drawer-footer"><q-icon name="help_outline" /> <span>Need help?</span><q-btn flat dense label="Guide" color="primary" /></div>
     </q-drawer>
-
-    <q-page-container>
-      <router-view />
-    </q-page-container>
+    <q-page-container><router-view /></q-page-container>
   </q-layout>
 </template>
-
 <script setup lang="ts">
-import { ref } from 'vue';
-import EssentialLink, { type EssentialLinkProps } from '@/components/EssentialLink.vue';
-
-const linksList: EssentialLinkProps[] = [
-  {
-    label: 'Docs',
-    caption: 'quasar.dev',
-    icon: 'school',
-    link: 'https://quasar.dev',
-  },
-  {
-    label: 'GitHub',
-    caption: 'github.com/quasarframework',
-    icon: 'code',
-    link: 'https://github.com/quasarframework',
-  },
-  {
-    label: 'Discord Chat Channel',
-    caption: 'chat.quasar.dev',
-    icon: 'chat',
-    link: 'https://chat.quasar.dev',
-  },
-  {
-    label: 'Forum',
-    caption: 'forum.quasar.dev',
-    icon: 'record_voice_over',
-    link: 'https://forum.quasar.dev',
-  },
-  {
-    label: 'Twitter',
-    caption: '@quasarframework',
-    icon: 'rss_feed',
-    link: 'https://twitter.quasar.dev',
-  },
-  {
-    label: 'Facebook',
-    caption: '@QuasarFramework',
-    icon: 'public',
-    link: 'https://facebook.quasar.dev',
-  },
-  {
-    label: 'Quasar Awesome',
-    caption: 'Community Quasar projects',
-    icon: 'favorite',
-    link: 'https://awesome.quasar.dev',
-  },
-];
-
-const leftDrawerOpen = ref(false);
-
-function toggleLeftDrawer() {
-  leftDrawerOpen.value = !leftDrawerOpen.value;
-}
+import { ref } from 'vue'
+const drawerOpen = ref(false)
+const menu = [
+  { label: 'Dashboard', icon: 'space_dashboard', to: '/' }, { label: 'Barang', icon: 'inventory_2', to: '/products' },
+  { label: 'Transaksi', icon: 'swap_vert', to: '/transactions' }, { label: 'Laporan', icon: 'bar_chart', to: '/reports' }, { label: 'Pengaturan', icon: 'settings', to: '/settings' },
+]
 </script>
