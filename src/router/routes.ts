@@ -10,6 +10,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'products/:id', component: () => import('@/pages/ProductDetailPage.vue') },
       { path: 'transactions', name: 'transactions', component: () => import('@/pages/TransactionsPage.vue') },
       { path: 'transactions/create', name: 'new-transaction', component: () => import('@/pages/CreateTransactionPage.vue') },
+      { path: 'transactions/:id/edit', name: 'edit-transaction', component: () => import('@/pages/CreateTransactionPage.vue') },
       { path: 'reports', component: () => import('@/pages/ReportsPage.vue') },
       { path: 'settings', component: () => import('@/pages/SettingsPage.vue') },
     ],
