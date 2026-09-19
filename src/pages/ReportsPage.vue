@@ -40,7 +40,24 @@ const maxStock = computed(() => Math.max(...categoryRows.value.map((row) => row.
 const incoming = computed(() => store.transactions.filter((transaction) => transaction.type === 'IN').reduce((sum, transaction) => sum + transaction.quantity, 0))
 const outgoing = computed(() => store.transactions.filter((transaction) => transaction.type === 'OUT').reduce((sum, transaction) => sum + transaction.quantity, 0))
 const customerOptions = computed(() => [...new Set(store.productRows.map((product) => product.customer.trim()).filter(Boolean))].sort().map((customer) => ({ label: customer, value: customer })))
-const modelOptions = computed(() => store.productRows.map((product) => ({ label: product.sku || product.name, value: product.id })))
+const modelOptions = computed(() => {
+  if (!selectedCustomers.value.length) {
+    return store.productRows.map((product) => ({ label: product.sku || product.name, value: product.id }))
+  }
+  return store.productRows
+    .filter((product) => selectedCustomers.value.includes(product.customer.trim()))
+    .map((product) => ({ label: product.sku || product.name, value: product.id }))
+})
+
+// Clear product selection if it no longer belongs to the selected customer
+const clearInvalidProductSelection = () => {
+  if (selectedCustomers.value.length && !selectedCustomers.value.includes(store.productRows.find((p) => p.id === selectedModels.value[0])?.customer.trim())) {
+    selectedModels.value = []
+  }
+}
+
+// Watch for changes in selectedCustomers and clear invalid product selection
+watch(selectedCustomers, clearInvalidProductSelection)
 const exportRows = computed(() => store.productRows
   .filter((product) => (!selectedCustomers.value.length || selectedCustomers.value.includes(product.customer.trim())) && (!selectedModels.value.length || selectedModels.value.includes(product.id)))
   .map((product, index) => ({ number: index + 1, model: product.sku || product.name, stock: `${product.stock.toLocaleString('id-ID')} ${product.unit}`, customer: product.customer || '-' })))
