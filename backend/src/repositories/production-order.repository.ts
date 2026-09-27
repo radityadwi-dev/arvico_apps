@@ -1,0 +1,115 @@
+import type { ListResult, ProductionOrder } from '../types/domain'
+import type { Queryable } from './database.types'
+
+type Row = {
+  id: string
+  po_number: string
+  customer_id: string
+  customer_name: string
+  customer_code: string | null
+  product_id: string
+  sku: string
+  product_name: string
+  unit: string
+  current_stock: string
+  wire_steel: string
+  pcs_per_kg: string
+  target_quantity: string
+  created_at: Date
+  updated_at: Date
+}
+const select = `po.id, po.po_number, po.customer_id, c.name AS customer_name, c.code AS customer_code, po.product_id, p.sku, p.name AS product_name, p.unit, ps.current_stock, po.wire_steel, po.pcs_per_kg, po.target_quantity, po.created_at, po.updated_at FROM production_orders po JOIN customers c ON c.id = po.customer_id JOIN products p ON p.id = po.product_id JOIN product_stock ps ON ps.product_id = p.id`
+const map = (row: Row): ProductionOrder => ({
+  id: Number(row.id),
+  poNumber: row.po_number,
+  customerId: Number(row.customer_id),
+  customer: {
+    id: Number(row.customer_id),
+    name: row.customer_name,
+    code: row.customer_code,
+    createdAt: '',
+    updatedAt: '',
+  },
+  productId: Number(row.product_id),
+  product: {
+    id: Number(row.product_id),
+    sku: row.sku,
+    name: row.product_name,
+    unit: row.unit,
+    currentStock: Number(row.current_stock),
+  },
+  wireSteel: row.wire_steel,
+  pcsPerKg: Number(row.pcs_per_kg),
+  targetQuantity: Number(row.target_quantity),
+  createdAt: row.created_at.toISOString(),
+  updatedAt: row.updated_at.toISOString(),
+})
+export type ProductionOrderFilters = { customerId?: number; productId?: number; search?: string }
+export class ProductionOrderRepository {
+  constructor(private readonly database: Queryable) {}
+  async list(filters: ProductionOrderFilters): Promise<ListResult<ProductionOrder>> {
+    const clauses: string[] = []
+    const values: unknown[] = []
+    if (filters.customerId) {
+      values.push(filters.customerId)
+      clauses.push(`po.customer_id = $${values.length}`)
+    }
+    if (filters.productId) {
+      values.push(filters.productId)
+      clauses.push(`po.product_id = $${values.length}`)
+    }
+    if (filters.search) {
+      values.push(`%${filters.search}%`)
+      clauses.push(
+        `(po.po_number ILIKE $${values.length} OR p.sku ILIKE $${values.length} OR p.name ILIKE $${values.length} OR c.name ILIKE $${values.length})`,
+      )
+    }
+    const result = await this.database.query<Row>(
+      `SELECT ${select}${clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''} ORDER BY po.created_at DESC, po.id DESC`,
+      values,
+    )
+    return { data: result.rows.map(map), total: result.rowCount ?? 0 }
+  }
+  async findById(id: number): Promise<ProductionOrder | null> {
+    const result = await this.database.query<Row>(`SELECT ${select} WHERE po.id = $1`, [id])
+    return result.rows[0] ? map(result.rows[0]) : null
+  }
+  async findProductId(id: number): Promise<number | null> {
+    const result = await this.database.query<{ product_id: string }>(
+      'SELECT product_id FROM production_orders WHERE id = $1',
+      [id],
+    )
+    return result.rows[0] ? Number(result.rows[0].product_id) : null
+  }
+  async create(input: {
+    poNumber: string
+    customerId: number
+    productId: number
+    wireSteel: string
+    pcsPerKg: number
+    targetQuantity: number
+  }): Promise<ProductionOrder> {
+    const result = await this.database.query<Row>(
+      `WITH inserted AS (INSERT INTO production_orders (po_number, customer_id, product_id, wire_steel, pcs_per_kg, target_quantity) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id) SELECT ${select} WHERE po.id = (SELECT id FROM inserted)`,
+      [input.poNumber, input.customerId, input.productId, input.wireSteel, input.pcsPerKg, input.targetQuantity],
+    )
+    return map(result.rows[0])
+  }
+  async update(
+    id: number,
+    input: {
+      poNumber: string
+      customerId: number
+      productId: number
+      wireSteel: string
+      pcsPerKg: number
+      targetQuantity: number
+    },
+  ): Promise<ProductionOrder | null> {
+    const result = await this.database.query<Row>(
+      `WITH updated AS (UPDATE production_orders SET po_number = $2, customer_id = $3, product_id = $4, wire_steel = $5, pcs_per_kg = $6, target_quantity = $7, updated_at = now() WHERE id = $1 RETURNING id) SELECT ${select} WHERE po.id = (SELECT id FROM updated)`,
+      [id, input.poNumber, input.customerId, input.productId, input.wireSteel, input.pcsPerKg, input.targetQuantity],
+    )
+    return result.rows[0] ? map(result.rows[0]) : null
+  }
+}

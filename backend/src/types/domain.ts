@@ -1,0 +1,54 @@
+export type TransactionType = 'IN' | 'OUT'
+
+export interface Customer {
+  id: number
+  name: string
+  code: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface Product {
+  id: number
+  sku: string
+  name: string
+  customerId: number | null
+  customer: Customer | null
+  initialStock: number
+  currentStock: number
+  unit: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ProductionOrder {
+  id: number
+  poNumber: string
+  customerId: number
+  customer: Customer
+  productId: number
+  product: Pick<Product, 'id' | 'sku' | 'name' | 'unit' | 'currentStock'>
+  wireSteel: string
+  pcsPerKg: number
+  targetQuantity: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface StockTransaction {
+  id: number
+  productId: number
+  productionOrderId: number | null
+  type: TransactionType
+  quantity: number
+  date: string
+  doNumber: string | null
+  note: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ListResult<T> {
+  data: T[]
+  total: number
+}

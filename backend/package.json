@@ -1,0 +1,45 @@
+{
+  "name": "arvico-backend",
+  "version": "0.0.1",
+  "description": "Arvico Apps — Backend API server",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "dev": "ts-node src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src tests scripts --ext .ts",
+    "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\" \"scripts/**/*.ts\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"tests/**/*.ts\" \"scripts/**/*.ts\"",
+    "test": "node --require ts-node/register --test tests/*.test.ts",
+    "migration:up": "ts-node src/migrate.ts up",
+    "migration:down": "ts-node src/migrate.ts down",
+    "migration:test:up": "ts-node src/migrate.ts up --test",
+    "migration:test:down": "ts-node src/migrate.ts down --test",
+    "migrate:data": "ts-node scripts/migrate-existing-data.ts",
+    "migrate:test:data": "ts-node scripts/migrate-existing-data.ts --test"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "pg": "^8.13.3",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.19.11",
+    "@types/pg": "^8.11.11",
+    "@typescript-eslint/eslint-plugin": "^8.24.0",
+    "@typescript-eslint/parser": "^8.24.0",
+    "eslint": "^8.57.1",
+    "prettier": "^3.5.3",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.8.3"
+  },
+  "engines": {
+    "node": ">= 22"
+  }
+}

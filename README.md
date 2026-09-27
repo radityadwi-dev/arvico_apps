@@ -1,39 +1,47 @@
-# Arvico App (stock-management)
+# Arvico Apps
 
-## Install the dependencies
+Aplikasi Stock Control & Manufacturing Management (Arvico App).
 
-```bash
-pnpm install
-# or: yarn/npm/bun install
+## Struktur Project
+
+```text
+arvico_apps/
+├── frontend/             # Vue 3 + Quasar + Pinia + TypeScript SPA
+│   ├── src/
+│   │   ├── pages/        # Dashboard, Products, Transactions, Reports, Production/PO, etc.
+│   │   ├── stores/       # Pinia stores (inventory, production)
+│   │   ├── services/     # API helper client
+│   │   └── ...
+│   └── package.json
+│
+├── backend/              # Node.js + Express + TypeScript API server
+│   ├── src/              # Server source code (/health endpoint)
+│   └── package.json
+│
+└── README.md
 ```
 
-### Start the app in development mode (HMR, error reporting, etc.)
+## Memulai Project
+
+### Frontend
 
 ```bash
-quasar dev
+cd frontend
+npm install
+npm run dev        # Menjalankan Quasar Dev Server (http://localhost:9000)
+npm run typecheck  # TypeScript type checking
+npm run lint:check # ESLint & Prettier check
+npm run build      # Production build SPA
 ```
 
-### Format & Lint the files
+### Backend
 
 ```bash
-pnpm run lint
-# or: yarn/npm/bun run lint
+cd backend
+npm install
+npm run dev        # Menjalankan Express Dev Server (http://localhost:3001)
+npm run build      # Compile TypeScript → dist/
+npm start          # Jalankan server dari dist/
 ```
 
-...or just check formatting & linting:
-
-```bash
-pnpm run lint:check
-# or: yarn/npm/bun run lint:check
-```
-
-### Build the app for production
-
-```bash
-quasar build
-```
-
-### Customize the configuration
-
-See [Configuring quasar.config.js](https://v2.quasar.dev/quasar-cli-vite/quasar-config-file).
-# arvico_apps
+Endpoint Health Check: `GET http://localhost:3001/health`

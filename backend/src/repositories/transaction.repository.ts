@@ -1,0 +1,68 @@
+import type { ListResult, StockTransaction, TransactionType } from '../types/domain'
+import type { Queryable } from './database.types'
+
+type Row = {
+  id: string
+  product_id: string
+  production_order_id: string | null
+  type: TransactionType
+  quantity: string
+  date: Date
+  do_number: string | null
+  note: string | null
+  created_at: Date
+  updated_at: Date
+}
+const select = 'id, product_id, production_order_id, type, quantity, date, do_number, note, created_at, updated_at'
+const map = (row: Row): StockTransaction => ({
+  id: Number(row.id),
+  productId: Number(row.product_id),
+  productionOrderId: row.production_order_id === null ? null : Number(row.production_order_id),
+  type: row.type,
+  quantity: Number(row.quantity),
+  date: row.date.toISOString(),
+  doNumber: row.do_number,
+  note: row.note,
+  createdAt: row.created_at.toISOString(),
+  updatedAt: row.updated_at.toISOString(),
+})
+export class TransactionRepository {
+  constructor(private readonly database: Queryable) {}
+  async list(productId?: number): Promise<ListResult<StockTransaction>> {
+    const result = await this.database.query<Row>(
+      `SELECT ${select} FROM transactions${productId ? ' WHERE product_id = $1' : ''} ORDER BY date DESC, id DESC`,
+      productId ? [productId] : [],
+    )
+    return { data: result.rows.map(map), total: result.rowCount ?? 0 }
+  }
+  async findById(id: number): Promise<StockTransaction | null> {
+    const result = await this.database.query<Row>(`SELECT ${select} FROM transactions WHERE id = $1`, [id])
+    return result.rows[0] ? map(result.rows[0]) : null
+  }
+  async create(input: Omit<StockTransaction, 'id' | 'createdAt' | 'updatedAt'>): Promise<StockTransaction> {
+    const result = await this.database.query<Row>(
+      `INSERT INTO transactions (product_id, production_order_id, type, quantity, date, do_number, note) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${select}`,
+      [input.productId, input.productionOrderId, input.type, input.quantity, input.date, input.doNumber, input.note],
+    )
+    return map(result.rows[0])
+  }
+  async update(
+    id: number,
+    input: Omit<StockTransaction, 'id' | 'createdAt' | 'updatedAt'>,
+  ): Promise<StockTransaction | null> {
+    const result = await this.database.query<Row>(
+      `UPDATE transactions SET product_id = $2, production_order_id = $3, type = $4, quantity = $5, date = $6, do_number = $7, note = $8, updated_at = now() WHERE id = $1 RETURNING ${select}`,
+      [
+        id,
+        input.productId,
+        input.productionOrderId,
+        input.type,
+        input.quantity,
+        input.date,
+        input.doNumber,
+        input.note,
+      ],
+    )
+    return result.rows[0] ? map(result.rows[0]) : null
+  }
+}
