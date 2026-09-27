@@ -1,32 +1,27 @@
-/**
- * Thin API client helper.
- *
- * Currently the frontend uses localStorage for all inventory data.
- * This module provides a pre-configured fetch wrapper so that future
- * features can communicate with the Arvico backend without boilerplate.
- *
- * Usage:
- *   import { api } from '@/services/api'
- *   const data = await api.get('/health')
- */
+const BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? 'https://arvicoapps.site:2201').replace(/\/$/, '');
 
-const BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3001'
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const url = `${BASE_URL}${path}`
-  const response = await fetch(url, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...init?.headers,
-    },
+  const response = await fetch(`${BASE_URL}${path}`, {
     ...init,
-  })
-
-  if (!response.ok) {
-    throw new Error(`[api] ${init?.method ?? 'GET'} ${path} → ${response.status} ${response.statusText}`)
-  }
-
-  return response.json() as Promise<T>
+    headers: { 'Content-Type': 'application/json', ...init?.headers },
+  });
+  const body = (await response.json().catch(() => undefined)) as
+    { success?: boolean; data?: T; error?: { message?: string } } | undefined;
+  if (!response.ok || body?.success === false)
+    throw new ApiError(
+      response.status,
+      body?.error?.message ?? `Request failed (${response.status})`,
+    );
+  return (body && 'data' in body ? body.data : body) as T;
 }
 
 export const api = {
@@ -35,5 +30,4 @@ export const api = {
     request<T>(path, { method: 'POST', body: JSON.stringify(body) }),
   put: <T>(path: string, body: unknown) =>
     request<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
-  delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
-}
+};

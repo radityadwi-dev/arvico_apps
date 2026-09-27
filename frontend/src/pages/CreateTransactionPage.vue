@@ -123,7 +123,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { Notify } from 'quasar';
 import { useInventoryStore } from '@/stores/inventory';
 import { useProductionStore } from '@/stores/production';
-import type { TransactionType } from '@/data/mockData';
+import type { TransactionType } from '@/types/domain';
 
 const store = useInventoryStore();
 const productionStore = useProductionStore();

@@ -163,7 +163,11 @@
 import { computed, reactive, ref } from 'vue';
 import { Notify } from 'quasar';
 import { useInventoryStore } from '@/stores/inventory';
-import { type ProductionOrder, useProductionStore } from '@/stores/production';
+import {
+  type ProductionInput,
+  type ProductionOrder,
+  useProductionStore,
+} from '@/stores/production';
 type ProductionTableRow = {
   id: number;
   order: ProductionOrder;
@@ -282,7 +286,7 @@ const rows = computed<ProductionTableRow[]>(() => {
     return row;
   });
 });
-const form = reactive<Omit<ProductionOrder, 'id'>>({
+const form = reactive<ProductionInput>({
   productId: 0,
   poNumber: '',
   customer: '',
@@ -311,10 +315,10 @@ function openEditDialog(order: ProductionOrder) {
   Object.assign(form, order);
   dialogOpen.value = true;
 }
-function saveOrder() {
+async function saveOrder() {
   try {
-    if (editingId.value === null) productionStore.addOrder({ ...form });
-    else productionStore.updateOrder(editingId.value, { ...form });
+    if (editingId.value === null) await productionStore.addOrder({ ...form });
+    else await productionStore.updateOrder(editingId.value, { ...form });
     dialogOpen.value = false;
     Notify.create({ type: 'positive', message: 'PO berhasil disimpan.', icon: 'check_circle' });
   } catch (error) {
@@ -331,10 +335,15 @@ function confirmDelete(order: ProductionOrder) {
 }
 function deleteOrder() {
   if (!deleteTarget.value) return;
-  productionStore.deleteOrder(deleteTarget.value.id);
-  deleteDialogOpen.value = false;
-  deleteTarget.value = null;
-  Notify.create({ type: 'positive', message: 'PO berhasil dihapus.', icon: 'delete' });
+  try {
+    productionStore.deleteOrder(deleteTarget.value.id);
+  } catch (error) {
+    Notify.create({
+      type: 'negative',
+      message: error instanceof Error ? error.message : 'PO gagal dihapus.',
+      icon: 'error',
+    });
+  }
 }
 function formatNumber(value: number | null | undefined) {
   return value === null || value === undefined ? '—' : value.toLocaleString('id-ID');
