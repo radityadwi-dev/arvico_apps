@@ -104,7 +104,17 @@
                 <q-input v-model="form.poNumber" outlined label="PO *" :rules="[required]" />
               </div>
               <div class="col-12 col-md-6">
-                <q-input v-model="form.customer" outlined label="Customer *" :rules="[required]" />
+                <q-select
+                  v-model="form.customerId"
+                  outlined
+                  emit-value
+                  map-options
+                  label="Customer *"
+                  :options="formCustomerOptions"
+                  :disable="!form.productId || isSaving"
+                  :hint="form.productId ? '' : 'Pilih Part / Model terlebih dahulu'"
+                  :rules="[(value) => Boolean(value) || 'Customer wajib diisi']"
+                />
               </div>
             </div>
             <div class="row q-col-gutter-md">
@@ -139,7 +149,9 @@
               color="primary"
               label="Simpan"
               type="submit"
-              no-caps /></q-card-actions></q-form></q-card
+              no-caps
+              :loading="isSaving"
+              :disable="isSaving" /></q-card-actions></q-form></q-card
     ></q-dialog>
     <q-dialog v-model="deleteDialogOpen"
       ><q-card style="min-width: 320px"
@@ -160,7 +172,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { Notify } from 'quasar';
 import { useInventoryStore } from '@/stores/inventory';
 import {
@@ -188,6 +200,7 @@ const dialogOpen = ref(false);
 const deleteDialogOpen = ref(false);
 const editingId = ref<number | null>(null);
 const deleteTarget = ref<ProductionOrder | null>(null);
+const isSaving = ref(false);
 const customerOptions = computed(() =>
   productionStore.customers.map((value) => ({ label: value, value })),
 );
@@ -197,6 +210,14 @@ const productOptions = computed(() =>
     value: product.id,
   })),
 );
+const selectedProduct = computed(() => inventoryStore.product(form.productId));
+const formCustomerOptions = computed(() => {
+  const customerId = selectedProduct.value?.customerId;
+  const available = customerId
+    ? productionStore.customersData.filter((customer) => customer.id === customerId)
+    : productionStore.customersData;
+  return available.map((customer) => ({ label: customer.name, value: customer.id }));
+});
 const filteredOrders = computed(() => {
   const query = search.value.trim().toLowerCase();
   return productionStore.orders.flatMap((order) => {
@@ -289,7 +310,7 @@ const rows = computed<ProductionTableRow[]>(() => {
 const form = reactive<ProductionInput>({
   productId: 0,
   poNumber: '',
-  customer: '',
+  customerId: null,
   wireSteel: '',
   pcsKg: 0,
   targetQuantity: undefined,
@@ -299,7 +320,7 @@ function resetForm() {
   Object.assign(form, {
     productId: 0,
     poNumber: '',
-    customer: '',
+    customerId: null,
     wireSteel: '',
     pcsKg: 0,
     targetQuantity: undefined,
@@ -310,12 +331,22 @@ function openAddDialog() {
   resetForm();
   dialogOpen.value = true;
 }
+watch(
+  () => form.productId,
+  (productId) => {
+    const options = formCustomerOptions.value;
+    if (!productId || !options.some((option) => option.value === form.customerId))
+      form.customerId = options.length === 1 ? (options[0]?.value ?? null) : null;
+  },
+);
 function openEditDialog(order: ProductionOrder) {
   editingId.value = order.id;
   Object.assign(form, order);
   dialogOpen.value = true;
 }
 async function saveOrder() {
+  if (isSaving.value) return;
+  isSaving.value = true;
   try {
     if (editingId.value === null) await productionStore.addOrder({ ...form });
     else await productionStore.updateOrder(editingId.value, { ...form });
@@ -327,6 +358,8 @@ async function saveOrder() {
       message: error instanceof Error ? error.message : 'PO gagal disimpan.',
       icon: 'error',
     });
+  } finally {
+    isSaving.value = false;
   }
 }
 function confirmDelete(order: ProductionOrder) {

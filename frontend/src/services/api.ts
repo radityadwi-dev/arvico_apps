@@ -1,4 +1,7 @@
-const BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? 'https://arvicoapps.site:2201').replace(/\/$/, '');
+const BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? 'https://arvicoapps.site:2201').replace(
+  /\/$/,
+  '',
+);
 
 export class ApiError extends Error {
   constructor(

@@ -142,7 +142,16 @@
               </div>
             </div>
             <q-input v-model="productForm.spec" outlined label="Spec / Model" :disable="isSaving" />
-            <q-input v-model="productForm.customer" outlined label="Customer" :disable="isSaving" />
+            <q-select
+              v-model="productForm.customerId"
+              outlined
+              emit-value
+              map-options
+              clearable
+              label="Customer"
+              :options="customerOptions"
+              :disable="isSaving"
+            />
             <q-input
               v-model.number="productForm.price"
               outlined
@@ -198,6 +207,9 @@ const isSaving = ref(false);
 const editingProductId = ref<number | null>(null);
 const isEditing = computed(() => editingProductId.value !== null);
 const statuses = ['Tersedia', 'Habis'];
+const customerOptions = computed(() =>
+  store.customers.map((customer) => ({ label: customer.name, value: customer.id })),
+);
 const productForm = reactive<
   Pick<
     Product,
@@ -205,6 +217,7 @@ const productForm = reactive<
     | 'name'
     | 'spec'
     | 'customer'
+    | 'customerId'
     | 'category'
     | 'unit'
     | 'minStock'
@@ -217,6 +230,7 @@ const productForm = reactive<
   name: '',
   spec: '',
   customer: '',
+  customerId: null,
   category: '',
   unit: 'PCS',
   minStock: 0,
@@ -242,6 +256,7 @@ const resetForm = () =>
     name: '',
     spec: '',
     customer: '',
+    customerId: null,
     category: '',
     unit: 'PCS',
     minStock: 0,
@@ -269,6 +284,7 @@ const openEditDialog = (productId: number) => {
     name: product.name,
     spec: product.spec,
     customer: product.customer,
+    customerId: product.customerId,
     category: product.category,
     unit: product.unit,
     minStock: product.minStock,

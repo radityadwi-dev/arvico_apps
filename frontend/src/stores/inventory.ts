@@ -5,12 +5,11 @@ import type { Product, Transaction } from '@/types/domain';
 
 type ProductResponse = Omit<
   Product,
-  'spec' | 'customer' | 'category' | 'minStock' | 'price' | 'description' | 'stock'
+  'customer' | 'category' | 'minStock' | 'price' | 'description' | 'stock'
 > & { customer: { name: string } | null; currentStock: number };
 const mapProduct = (value: ProductResponse): Product => ({
   ...value,
   customer: value.customer?.name ?? '',
-  spec: '',
   category: '',
   minStock: 0,
   price: 0,
@@ -82,6 +81,7 @@ export const useInventoryStore = defineStore('inventory', () => {
     const created = await api.post<ProductResponse>('/api/products', {
       sku: input.sku,
       name: input.name,
+      spec: input.spec,
       customerId: resolveCustomer(input),
       initialStock: input.initialStock,
       unit: input.unit,
@@ -98,6 +98,7 @@ export const useInventoryStore = defineStore('inventory', () => {
     const updated = await api.put<ProductResponse>(`/api/products/${id}`, {
       sku: input.sku,
       name: input.name,
+      spec: input.spec,
       customerId: resolveCustomer(input),
       initialStock: input.initialStock,
       unit: input.unit,

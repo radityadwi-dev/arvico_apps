@@ -2,6 +2,7 @@ import { AppError } from '../middleware/errorHandler'
 import { CustomerRepository } from '../repositories/customer.repository'
 import { ProductRepository } from '../repositories/product.repository'
 import { ProductionOrderRepository, type ProductionOrderFilters } from '../repositories/production-order.repository'
+import type { Pool, PoolClient } from 'pg'
 export type ProductionOrderInput = {
   poNumber: string
   customerId: number
@@ -12,6 +13,7 @@ export type ProductionOrderInput = {
 }
 export class ProductionOrderService {
   constructor(
+    private readonly database: Pick<Pool, 'connect'>,
     private readonly orders: ProductionOrderRepository,
     private readonly customers: CustomerRepository,
     private readonly products: ProductRepository,
@@ -24,30 +26,46 @@ export class ProductionOrderService {
     if (!order) throw new AppError(404, 'PRODUCTION_ORDER_NOT_FOUND', 'Production order was not found')
     return order
   }
-  private async validate(input: ProductionOrderInput) {
-    if (!(await this.customers.findById(input.customerId)))
+  private async validate(input: ProductionOrderInput, customers = this.customers, products = this.products) {
+    if (!(await customers.findById(input.customerId)))
       throw new AppError(400, 'INVALID_CUSTOMER', 'Customer was not found')
-    if (!(await this.products.findById(input.productId)))
+    if (!(await products.findById(input.productId)))
       throw new AppError(400, 'INVALID_PRODUCT', 'Product was not found')
   }
   async create(input: ProductionOrderInput) {
-    await this.validate(input)
-    try {
-      return await this.orders.create(input)
-    } catch (error) {
-      if (isUniqueViolation(error)) throw new AppError(409, 'PO_NUMBER_ALREADY_EXISTS', 'PO number already exists')
-      throw error
-    }
+    return this.withTransaction(async (client) => {
+      const orders = new ProductionOrderRepository(client)
+      await this.validate(input, new CustomerRepository(client), new ProductRepository(client))
+      try { return await orders.create(input) }
+      catch (error) {
+        if (isUniqueViolation(error)) throw new AppError(409, 'PO_NUMBER_ALREADY_EXISTS', 'PO number already exists')
+        throw error
+      }
+    })
   }
   async update(id: number, input: ProductionOrderInput) {
-    await this.get(id)
-    await this.validate(input)
+    return this.withTransaction(async (client) => {
+      const orders = new ProductionOrderRepository(client)
+      if (!(await orders.findById(id))) throw new AppError(404, 'PRODUCTION_ORDER_NOT_FOUND', 'Production order was not found')
+      await this.validate(input, new CustomerRepository(client), new ProductRepository(client))
+      try { return (await orders.update(id, input))! }
+      catch (error) {
+        if (isUniqueViolation(error)) throw new AppError(409, 'PO_NUMBER_ALREADY_EXISTS', 'PO number already exists')
+        throw error
+      }
+    })
+  }
+  private async withTransaction<T>(operation: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.database.connect()
     try {
-      return (await this.orders.update(id, input))!
+      await client.query('BEGIN')
+      const result = await operation(client)
+      await client.query('COMMIT')
+      return result
     } catch (error) {
-      if (isUniqueViolation(error)) throw new AppError(409, 'PO_NUMBER_ALREADY_EXISTS', 'PO number already exists')
+      await client.query('ROLLBACK')
       throw error
-    }
+    } finally { client.release() }
   }
 }
 function isUniqueViolation(error: unknown): error is { code: string } {

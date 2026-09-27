@@ -16,7 +16,7 @@ export interface ProductionOrder {
 export type ProductionInput = {
   poNumber: string;
   productId: number;
-  customer: string;
+  customerId: number | null;
   wireSteel: string;
   pcsKg: number;
   targetQuantity?: number | undefined;
@@ -31,6 +31,16 @@ type BackendOrder = {
   pcsPerKg: number;
   targetQuantity: number;
 };
+const mapOrder = (o: BackendOrder): ProductionOrder => ({
+  id: o.id,
+  poNumber: o.poNumber,
+  productId: o.productId,
+  customerId: o.customerId,
+  customer: o.customer.name,
+  wireSteel: o.wireSteel,
+  pcsKg: o.pcsPerKg,
+  targetQuantity: o.targetQuantity,
+});
 
 export const useProductionStore = defineStore('production', () => {
   const orders = ref<ProductionOrder[]>([]);
@@ -50,16 +60,7 @@ export const useProductionStore = defineStore('production', () => {
         api.get<BackendOrder[]>('/api/production-orders'),
         api.get<Customer[]>('/api/customers'),
       ]);
-      orders.value = orderData.map((o) => ({
-        id: o.id,
-        poNumber: o.poNumber,
-        productId: o.productId,
-        customerId: o.customerId,
-        customer: o.customer.name,
-        wireSteel: o.wireSteel,
-        pcsKg: o.pcsPerKg,
-        targetQuantity: o.targetQuantity,
-      }));
+      orders.value = orderData.map(mapOrder);
       customersData.value = customerData;
       loaded = true;
     } catch (cause) {
@@ -72,34 +73,30 @@ export const useProductionStore = defineStore('production', () => {
   async function ensureLoaded() {
     if (!loaded) await load();
   }
-  function customerId(name: string) {
-    return customersData.value.find((c) => c.name === name)?.id;
-  }
   async function addOrder(input: ProductionInput) {
-    const id = customerId(input.customer);
-    if (!id) throw new Error('Customer tidak ditemukan di server');
-    await api.post('/api/production-orders', {
+    if (!input.customerId) throw new Error('Customer tidak ditemukan di server');
+    const created = await api.post<BackendOrder>('/api/production-orders', {
       poNumber: input.poNumber,
-      customerId: id,
+      customerId: input.customerId,
       productId: input.productId,
       wireSteel: input.wireSteel,
       pcsPerKg: input.pcsKg,
       targetQuantity: input.targetQuantity ?? 0,
     });
-    await load();
+    orders.value.unshift(mapOrder(created));
   }
   async function updateOrder(id: number, input: ProductionInput) {
-    const customer = customerId(input.customer);
-    if (!customer) throw new Error('Customer tidak ditemukan di server');
-    await api.put(`/api/production-orders/${id}`, {
+    if (!input.customerId) throw new Error('Customer tidak ditemukan di server');
+    const updated = await api.put<BackendOrder>(`/api/production-orders/${id}`, {
       poNumber: input.poNumber,
-      customerId: customer,
+      customerId: input.customerId,
       productId: input.productId,
       wireSteel: input.wireSteel,
       pcsPerKg: input.pcsKg,
       targetQuantity: input.targetQuantity ?? 0,
     });
-    await load();
+    const index = orders.value.findIndex((order) => order.id === id);
+    if (index >= 0) orders.value[index] = mapOrder(updated);
   }
   function deleteOrder(_id: number): never {
     void _id;

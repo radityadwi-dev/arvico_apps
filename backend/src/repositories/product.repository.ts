@@ -5,6 +5,7 @@ type ProductRow = {
   id: string
   sku: string
   name: string
+  spec: string
   customer_id: string | null
   customer_name: string | null
   customer_code: string | null
@@ -14,11 +15,12 @@ type ProductRow = {
   created_at: Date
   updated_at: Date
 }
-const selectProduct = `p.id, p.sku, p.name, p.customer_id, c.name AS customer_name, c.code AS customer_code, p.initial_stock, ps.current_stock, p.unit, p.created_at, p.updated_at FROM products p JOIN product_stock ps ON ps.product_id = p.id LEFT JOIN customers c ON c.id = p.customer_id`
+const selectProduct = `p.id, p.sku, p.name, p.spec, p.customer_id, c.name AS customer_name, c.code AS customer_code, p.initial_stock, ps.current_stock, p.unit, p.created_at, p.updated_at FROM products p JOIN product_stock ps ON ps.product_id = p.id LEFT JOIN customers c ON c.id = p.customer_id`
 const map = (row: ProductRow): Product => ({
   id: Number(row.id),
   sku: row.sku,
   name: row.name,
+  spec: row.spec,
   customerId: row.customer_id === null ? null : Number(row.customer_id),
   customer:
     row.customer_name === null
@@ -44,23 +46,24 @@ export class ProductRepository {
   async create(input: {
     sku: string
     name: string
+    spec: string
     customerId?: number | null
     initialStock: number
     unit: string
   }): Promise<Product> {
     const result = await this.database.query<ProductRow>(
-      `WITH inserted AS (INSERT INTO products (sku, name, customer_id, initial_stock, unit) VALUES ($1, $2, $3, $4, $5) RETURNING id) SELECT ${selectProduct} WHERE p.id = (SELECT id FROM inserted)`,
-      [input.sku, input.name, input.customerId ?? null, input.initialStock, input.unit],
+      `WITH inserted AS (INSERT INTO products (sku, name, spec, customer_id, initial_stock, unit) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id) SELECT ${selectProduct} WHERE p.id = (SELECT id FROM inserted)`,
+      [input.sku, input.name, input.spec, input.customerId ?? null, input.initialStock, input.unit],
     )
     return map(result.rows[0])
   }
   async update(
     id: number,
-    input: { sku: string; name: string; customerId?: number | null; initialStock: number; unit: string },
+    input: { sku: string; name: string; spec: string; customerId?: number | null; initialStock: number; unit: string },
   ): Promise<Product | null> {
     const result = await this.database.query<ProductRow>(
-      `WITH updated AS (UPDATE products SET sku = $2, name = $3, customer_id = $4, initial_stock = $5, unit = $6, updated_at = now() WHERE id = $1 RETURNING id) SELECT ${selectProduct} WHERE p.id = (SELECT id FROM updated)`,
-      [id, input.sku, input.name, input.customerId ?? null, input.initialStock, input.unit],
+      `WITH updated AS (UPDATE products SET sku = $2, name = $3, spec = $4, customer_id = $5, initial_stock = $6, unit = $7, updated_at = now() WHERE id = $1 RETURNING id) SELECT ${selectProduct} WHERE p.id = (SELECT id FROM updated)`,
+      [id, input.sku, input.name, input.spec, input.customerId ?? null, input.initialStock, input.unit],
     )
     return result.rows[0] ? map(result.rows[0]) : null
   }

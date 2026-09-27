@@ -1,7 +1,7 @@
 import { AppError } from '../middleware/errorHandler'
 import { CustomerRepository } from '../repositories/customer.repository'
 import { ProductRepository } from '../repositories/product.repository'
-export type ProductInput = { sku: string; name: string; customerId?: number | null; initialStock: number; unit: string }
+export type ProductInput = { sku: string; name: string; spec: string; customerId?: number | null; initialStock: number; unit: string }
 export class ProductService {
   constructor(
     private readonly products: ProductRepository,

@@ -16,7 +16,7 @@ export function createServices(database: Pool) {
   return {
     customers: new CustomerService(customers),
     products: new ProductService(products, customers),
-    productionOrders: new ProductionOrderService(orders, customers, products),
+    productionOrders: new ProductionOrderService(database, orders, customers, products),
     transactions: new TransactionService(database, products, orders, transactions),
   }
 }
