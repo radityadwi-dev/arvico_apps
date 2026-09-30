@@ -1,9 +1,11 @@
 import { AppError } from '../middleware/errorHandler'
 import { CustomerRepository } from '../repositories/customer.repository'
 import { ProductRepository } from '../repositories/product.repository'
+import type { Pool } from 'pg'
 export type ProductInput = { sku: string; name: string; spec: string; customerId?: number | null; initialStock: number; unit: string }
 export class ProductService {
   constructor(
+    private readonly database: Pick<Pool, 'connect'>,
     private readonly products: ProductRepository,
     private readonly customers: CustomerRepository,
   ) {}
@@ -36,6 +38,27 @@ export class ProductService {
     } catch (error) {
       if (isUniqueViolation(error)) throw new AppError(409, 'PRODUCT_SKU_ALREADY_EXISTS', 'Product SKU already exists')
       throw error
+    }
+  }
+  async delete(id: number) {
+    const client = await this.database.connect()
+    try {
+      await client.query('BEGIN')
+      const result = await new ProductRepository(client).delete(id)
+      if (result === 'not_found') throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product was not found')
+      if (result === 'has_dependencies') {
+        throw new AppError(
+          409,
+          'PRODUCT_HAS_DEPENDENCIES',
+          'Product cannot be deleted because it has existing transactions or production orders.',
+        )
+      }
+      await client.query('COMMIT')
+    } catch (error) {
+      await client.query('ROLLBACK')
+      throw error
+    } finally {
+      client.release()
     }
   }
 }

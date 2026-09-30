@@ -13,7 +13,13 @@ export class CustomerService {
   async create(input: { name: string; code?: string }) {
     const existing = await this.customers.findByName(input.name)
     if (existing) throw new AppError(409, 'CUSTOMER_ALREADY_EXISTS', 'A customer with this name already exists')
-    return this.customers.create(input)
+    try {
+      return await this.customers.create(input)
+    } catch (error) {
+      if (isUniqueViolation(error))
+        throw new AppError(409, 'CUSTOMER_ALREADY_EXISTS', 'A customer with this name already exists')
+      throw error
+    }
   }
   async update(id: number, input: { name: string; code?: string }) {
     await this.get(id)
@@ -22,4 +28,8 @@ export class CustomerService {
       throw new AppError(409, 'CUSTOMER_ALREADY_EXISTS', 'A customer with this name already exists')
     return this.customers.update(id, input)
   }
+}
+
+function isUniqueViolation(error: unknown): error is { code: string } {
+  return typeof error === 'object' && error !== null && 'code' in error && (error as { code: string }).code === '23505'
 }

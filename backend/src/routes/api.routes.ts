@@ -21,6 +21,7 @@ export function apiRoutes(database: DatabasePool) {
   router.get('/products/:id', products.get)
   router.post('/products', products.create)
   router.put('/products/:id', products.update)
+  router.delete('/products/:id', products.delete)
   router.get('/production-orders', productionOrders.list)
   router.get('/production-orders/:id', productionOrders.get)
   router.post('/production-orders', productionOrders.create)

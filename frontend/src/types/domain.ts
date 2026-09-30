@@ -11,7 +11,6 @@ export interface Product {
   sku: string;
   name: string;
   spec: string;
-  customer: string;
   customerId: number | null;
   category: string;
   unit: string;

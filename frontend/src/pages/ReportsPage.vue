@@ -207,24 +207,32 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { Notify } from 'quasar'
-import * as XLSX from 'xlsx'
-import { useInventoryStore } from '@/stores/inventory'
+import { computed, onMounted, ref, watch } from 'vue';
+import { Notify } from 'quasar';
+import * as XLSX from 'xlsx';
+import { useInventoryStore } from '@/stores/inventory';
+import { useCustomerStore } from '@/stores/customers';
 
-const store = useInventoryStore()
-const isExporting = ref(false)
-const exportDialogOpen = ref(false)
-const reportTitle = ref('Stock Finish Good Report')
-const selectedCustomers = ref<string[]>([])
-const selectedModels = ref<number[]>([])
+const store = useInventoryStore();
+const customerStore = useCustomerStore();
+onMounted(() => {
+  void store.load();
+  void customerStore.load();
+});
+const customerName = (product: (typeof store.productRows)[number]) =>
+  customerStore.getName(product.customerId);
+const isExporting = ref(false);
+const exportDialogOpen = ref(false);
+const reportTitle = ref('Stock Finish Good Report');
+const selectedCustomers = ref<string[]>([]);
+const selectedModels = ref<number[]>([]);
 
 // ── Print state (terpisah dari Export Excel) ──────────────────────────────────
-const isPrinting = ref(false)
-const printDialogOpen = ref(false)
-const printTitle = ref('Stock Finish Good Report')
-const printSelectedCustomers = ref<string[]>([])
-const printSelectedModels = ref<number[]>([])
+const isPrinting = ref(false);
+const printDialogOpen = ref(false);
+const printTitle = ref('Stock Finish Good Report');
+const printSelectedCustomers = ref<string[]>([]);
+const printSelectedModels = ref<number[]>([]);
 
 const categoryRows = computed(() =>
   [...new Set<string>(store.productRows.map((product) => product.category))].map((name) => ({
@@ -233,72 +241,75 @@ const categoryRows = computed(() =>
       .filter((product) => product.category === name)
       .reduce((sum, product) => sum + product.stock, 0),
   })),
-)
+);
 
-const maxStock = computed(() => Math.max(...categoryRows.value.map((row) => row.total), 1))
+const maxStock = computed(() => Math.max(...categoryRows.value.map((row) => row.total), 1));
 const incoming = computed(() =>
   store.transactions
     .filter((transaction) => transaction.type === 'IN')
     .reduce((sum, transaction) => sum + transaction.quantity, 0),
-)
+);
 const outgoing = computed(() =>
   store.transactions
     .filter((transaction) => transaction.type === 'OUT')
     .reduce((sum, transaction) => sum + transaction.quantity, 0),
-)
+);
 
 const customerOptions = computed(() =>
-  [...new Set<string>(store.productRows.map((product) => product.customer.trim()).filter(Boolean))]
+  [
+    ...new Set<string>(
+      store.productRows.map((product) => customerName(product).trim()).filter(Boolean),
+    ),
+  ]
     .sort()
     .map((customer) => ({ label: customer, value: customer })),
-)
+);
 
 const modelOptions = computed(() => {
   const customerFilteredProducts = selectedCustomers.value.length
     ? store.productRows.filter((product) =>
-        selectedCustomers.value.includes(product.customer.trim()),
+        selectedCustomers.value.includes(customerName(product).trim()),
       )
-    : store.productRows
+    : store.productRows;
 
   return customerFilteredProducts.map((product) => ({
     label: product.sku || product.name,
     value: product.id,
-  }))
-})
+  }));
+});
 
 // Clear invalid product selections whenever selected customers change
 watch(selectedCustomers, (newCustomers) => {
-  if (!newCustomers.length) return
+  if (!newCustomers.length) return;
   const validIds = new Set(
     store.productRows
-      .filter((product) => newCustomers.includes(product.customer.trim()))
+      .filter((product) => newCustomers.includes(customerName(product).trim()))
       .map((product) => product.id),
-  )
-  selectedModels.value = selectedModels.value.filter((id) => validIds.has(id))
-})
+  );
+  selectedModels.value = selectedModels.value.filter((id) => validIds.has(id));
+});
 
 const filteredExportProducts = computed(() =>
   store.productRows.filter((product) => {
-    const customer = product.customer.trim()
+    const customer = customerName(product).trim();
     const matchesCustomer =
-      !selectedCustomers.value.length || selectedCustomers.value.includes(customer)
-    if (!matchesCustomer) return false
+      !selectedCustomers.value.length || selectedCustomers.value.includes(customer);
+    if (!matchesCustomer) return false;
 
-    const matchesModel =
-      !selectedModels.value.length || selectedModels.value.includes(product.id)
-    return matchesModel
+    const matchesModel = !selectedModels.value.length || selectedModels.value.includes(product.id);
+    return matchesModel;
   }),
-)
+);
 
 function openExportDialog() {
-  selectedCustomers.value = []
-  selectedModels.value = []
-  exportDialogOpen.value = true
+  selectedCustomers.value = [];
+  selectedModels.value = [];
+  exportDialogOpen.value = true;
 }
 
 function exportReport() {
-  if (isExporting.value) return
-  isExporting.value = true
+  if (isExporting.value) return;
+  isExporting.value = true;
 
   try {
     const headers = [
@@ -311,89 +322,88 @@ function exportReport() {
       'Barang Keluar',
       'Stok Akhir',
       'Status',
-    ]
+    ];
 
     const rows = filteredExportProducts.value.map((product, index) => {
       const incomingQty = store.transactions
         .filter((t) => t.productId === product.id && t.type === 'IN')
-        .reduce((sum, t) => sum + t.quantity, 0)
+        .reduce((sum, t) => sum + t.quantity, 0);
       const outgoingQty = store.transactions
         .filter((t) => t.productId === product.id && t.type === 'OUT')
-        .reduce((sum, t) => sum + t.quantity, 0)
+        .reduce((sum, t) => sum + t.quantity, 0);
 
-      const threshold = product.minStock > 0 ? product.minStock : 10
+      const threshold = product.minStock > 0 ? product.minStock : 10;
       const status =
-        product.stock <= 0 ? 'Habis' : product.stock <= threshold ? 'Menipis' : 'Tersedia'
+        product.stock <= 0 ? 'Habis' : product.stock <= threshold ? 'Menipis' : 'Tersedia';
 
       return [
         index + 1,
         product.sku || product.name,
         product.spec || '-',
-        product.customer.trim() || '-',
+        customerName(product).trim() || '-',
         product.initialStock,
         incomingQty,
         outgoingQty,
         product.stock,
         status,
-      ]
-    })
+      ];
+    });
 
-    const worksheetData = [headers, ...rows]
-    const worksheet = XLSX.utils.aoa_to_sheet(worksheetData)
+    const worksheetData = [headers, ...rows];
+    const worksheet = XLSX.utils.aoa_to_sheet(worksheetData);
 
     // Calculate auto column widths
     worksheet['!cols'] = headers.map((_, colIndex) => {
-      let maxLen = 0
+      let maxLen = 0;
       for (const row of worksheetData) {
-        const cellValue = row[colIndex]
-        const str = cellValue != null ? String(cellValue) : ''
-        if (str.length > maxLen) maxLen = str.length
+        const cellValue = row[colIndex];
+        const str = cellValue != null ? String(cellValue) : '';
+        if (str.length > maxLen) maxLen = str.length;
       }
-      return { wch: Math.max(maxLen + 4, 10) }
-    })
+      return { wch: Math.max(maxLen + 4, 10) };
+    });
 
     // Freeze header row
-    worksheet['!views'] = [{ state: 'frozen', ySplit: 1 }]
-    worksheet['!freeze'] = { xSplit: 0, ySplit: 1 }
+    worksheet['!views'] = [{ state: 'frozen', ySplit: 1 }];
+    worksheet['!freeze'] = { xSplit: 0, ySplit: 1 };
 
     // Set bold style for header cells
     for (let c = 0; c < headers.length; c++) {
-      const cellRef = XLSX.utils.encode_cell({ r: 0, c })
+      const cellRef = XLSX.utils.encode_cell({ r: 0, c });
       if (worksheet[cellRef]) {
-        worksheet[cellRef].s = { font: { bold: true } }
+        worksheet[cellRef].s = { font: { bold: true } };
       }
     }
 
-    const workbook = XLSX.utils.book_new()
+    const workbook = XLSX.utils.book_new();
     const sanitizedSheetName =
-      (reportTitle.value.trim() || 'Inventory Report')
-        .replace(/[\\/?*[\]:]/g, '')
-        .slice(0, 31) || 'Sheet1'
-    XLSX.utils.book_append_sheet(workbook, worksheet, sanitizedSheetName)
+      (reportTitle.value.trim() || 'Inventory Report').replace(/[\\/?*[\]:]/g, '').slice(0, 31) ||
+      'Sheet1';
+    XLSX.utils.book_append_sheet(workbook, worksheet, sanitizedSheetName);
 
-    const now = new Date()
-    const yyyy = now.getFullYear()
-    const mm = String(now.getMonth() + 1).padStart(2, '0')
-    const dd = String(now.getDate()).padStart(2, '0')
-    const filename = `inventory-report-${yyyy}-${mm}-${dd}.xlsx`
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    const filename = `inventory-report-${yyyy}-${mm}-${dd}.xlsx`;
 
-    XLSX.writeFile(workbook, filename)
+    XLSX.writeFile(workbook, filename);
 
-    exportDialogOpen.value = false
+    exportDialogOpen.value = false;
     Notify.create({
       type: 'positive',
       message: `Laporan berhasil diunduh (${filename}).`,
       icon: 'download_done',
-    })
+    });
   } catch (error) {
-    console.error('[ReportsPage] Export Excel error:', error)
+    console.error('[ReportsPage] Export Excel error:', error);
     Notify.create({
       type: 'negative',
       message: 'Gagal mengekspor laporan Excel. Silakan coba lagi.',
       icon: 'error',
-    })
+    });
   } finally {
-    isExporting.value = false
+    isExporting.value = false;
   }
 }
 
@@ -402,44 +412,44 @@ function exportReport() {
 const printModelOptions = computed(() => {
   const customerFilteredProducts = printSelectedCustomers.value.length
     ? store.productRows.filter((product) =>
-        printSelectedCustomers.value.includes(product.customer.trim()),
+        printSelectedCustomers.value.includes(customerName(product).trim()),
       )
-    : store.productRows
+    : store.productRows;
 
   return customerFilteredProducts.map((product) => ({
     label: product.sku || product.name,
     value: product.id,
-  }))
-})
+  }));
+});
 
 // Clear invalid print model selections whenever print customer filter changes
 watch(printSelectedCustomers, (newCustomers) => {
-  if (!newCustomers.length) return
+  if (!newCustomers.length) return;
   const validIds = new Set(
     store.productRows
-      .filter((product) => newCustomers.includes(product.customer.trim()))
+      .filter((product) => newCustomers.includes(customerName(product).trim()))
       .map((product) => product.id),
-  )
-  printSelectedModels.value = printSelectedModels.value.filter((id) => validIds.has(id))
-})
+  );
+  printSelectedModels.value = printSelectedModels.value.filter((id) => validIds.has(id));
+});
 
 const filteredPrintProducts = computed(() =>
   store.productRows.filter((product) => {
-    const customer = product.customer.trim()
+    const customer = customerName(product).trim();
     const matchesCustomer =
-      !printSelectedCustomers.value.length || printSelectedCustomers.value.includes(customer)
-    if (!matchesCustomer) return false
+      !printSelectedCustomers.value.length || printSelectedCustomers.value.includes(customer);
+    if (!matchesCustomer) return false;
 
     const matchesModel =
-      !printSelectedModels.value.length || printSelectedModels.value.includes(product.id)
-    return matchesModel
+      !printSelectedModels.value.length || printSelectedModels.value.includes(product.id);
+    return matchesModel;
   }),
-)
+);
 
 function openPrintDialog() {
-  printSelectedCustomers.value = []
-  printSelectedModels.value = []
-  printDialogOpen.value = true
+  printSelectedCustomers.value = [];
+  printSelectedModels.value = [];
+  printDialogOpen.value = true;
 }
 
 function escapeHtml(value: string): string {
@@ -451,33 +461,35 @@ function escapeHtml(value: string): string {
       "'": '&#39;',
       '"': '&quot;',
       '/': '&#x2F;',
-    }
-    return map[ch] ?? ch
-  })
+    };
+    return map[ch] ?? ch;
+  });
 }
 
 function printReport() {
-  if (isPrinting.value) return
-  isPrinting.value = true
-  printDialogOpen.value = false
+  if (isPrinting.value) return;
+  isPrinting.value = true;
+  printDialogOpen.value = false;
 
-  const printWindow = window.open('', '_blank')
+  const printWindow = window.open('', '_blank');
   if (!printWindow) {
     Notify.create({
       type: 'negative',
       message:
         'Tidak dapat membuka jendela print. Mohon izinkan pop-up pada browser dan coba lagi.',
       icon: 'error',
-    })
-    isPrinting.value = false
-    return
+    });
+    isPrinting.value = false;
+    return;
   }
 
-  const products = filteredPrintProducts.value
-  const title = printTitle.value.trim()
-  const now = new Date()
+  const products = filteredPrintProducts.value;
+  const title = printTitle.value.trim();
+  const now = new Date();
 
-  const dateStr = escapeHtml(now.toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' }))
+  const dateStr = escapeHtml(
+    now.toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' }),
+  );
 
   const tableRows = products.length
     ? products
@@ -486,13 +498,13 @@ function printReport() {
             <td>${index + 1}</td>
             <td>${escapeHtml(product.sku || product.name)}</td>
             <td>${escapeHtml(product.spec || '-')}</td>
-            <td>${escapeHtml(product.customer.trim() || '-')}</td>
+            <td>${escapeHtml(customerName(product).trim() || '-')}</td>
             <td class="num">${product.stock}</td>
             <td>${dateStr}</td>
-          </tr>`
+          </tr>`;
         })
         .join('')
-    : '<tr><td colspan="6" class="empty">Tidak ada produk yang sesuai dengan filter yang dipilih.</td></tr>'
+    : '<tr><td colspan="6" class="empty">Tidak ada produk yang sesuai dengan filter yang dipilih.</td></tr>';
 
   const html = `<!doctype html>
 <html lang="id">
@@ -532,22 +544,22 @@ function printReport() {
     <tbody>${tableRows}</tbody>
   </table>
 </body>
-</html>`
+</html>`;
 
-  printWindow.document.write(html)
-  printWindow.document.close()
-  printWindow.focus()
+  printWindow.document.write(html);
+  printWindow.document.close();
+  printWindow.focus();
 
   window.setTimeout(() => {
-    printWindow.print()
-    printWindow.close()
-    isPrinting.value = false
-  }, 300)
+    printWindow.print();
+    printWindow.close();
+    isPrinting.value = false;
+  }, 300);
 
   Notify.create({
     type: 'positive',
     message: 'Laporan siap dicetak. Pilih printer atau "Save as PDF" di dialog print.',
     icon: 'print',
-  })
+  });
 }
 </script>

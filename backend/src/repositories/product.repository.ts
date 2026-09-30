@@ -7,25 +7,19 @@ type ProductRow = {
   name: string
   spec: string
   customer_id: string | null
-  customer_name: string | null
-  customer_code: string | null
   initial_stock: string
   current_stock: string
   unit: string
   created_at: Date
   updated_at: Date
 }
-const selectProduct = `p.id, p.sku, p.name, p.spec, p.customer_id, c.name AS customer_name, c.code AS customer_code, p.initial_stock, ps.current_stock, p.unit, p.created_at, p.updated_at FROM products p JOIN product_stock ps ON ps.product_id = p.id LEFT JOIN customers c ON c.id = p.customer_id`
+const selectProduct = `p.id, p.sku, p.name, p.spec, p.customer_id, p.initial_stock, ps.current_stock, p.unit, p.created_at, p.updated_at FROM products p JOIN product_stock ps ON ps.product_id = p.id`
 const map = (row: ProductRow): Product => ({
   id: Number(row.id),
   sku: row.sku,
   name: row.name,
   spec: row.spec,
   customerId: row.customer_id === null ? null : Number(row.customer_id),
-  customer:
-    row.customer_name === null
-      ? null
-      : { id: Number(row.customer_id), name: row.customer_name, code: row.customer_code, createdAt: '', updatedAt: '' },
   initialStock: Number(row.initial_stock),
   currentStock: Number(row.current_stock),
   unit: row.unit,
@@ -66,6 +60,20 @@ export class ProductRepository {
       [id, input.sku, input.name, input.spec, input.customerId ?? null, input.initialStock, input.unit],
     )
     return result.rows[0] ? map(result.rows[0]) : null
+  }
+  async delete(id: number): Promise<'deleted' | 'not_found' | 'has_dependencies'> {
+    const product = await this.database.query<{ id: string }>('SELECT id FROM products WHERE id = $1 FOR UPDATE', [id])
+    if (!product.rows[0]) return 'not_found'
+    const dependencies = await this.database.query<{ count: string }>(
+      `SELECT (
+        (SELECT COUNT(*) FROM transactions WHERE product_id = $1) +
+        (SELECT COUNT(*) FROM production_orders WHERE product_id = $1)
+      )::text AS count`,
+      [id],
+    )
+    if (Number(dependencies.rows[0]?.count ?? 0) > 0) return 'has_dependencies'
+    await this.database.query('DELETE FROM products WHERE id = $1', [id])
+    return 'deleted'
   }
   async lockAndGetStock(id: number): Promise<number | null> {
     const locked = await this.database.query<{ id: string }>('SELECT id FROM products WHERE id = $1 FOR UPDATE', [id])

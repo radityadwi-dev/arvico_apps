@@ -63,6 +63,13 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
   try {
     const customer = await request(server, 'POST', '/api/customers', { name: 'PT Arvico', code: 'ARV' })
     assert.equal(customer.status, 201)
+    const duplicateCustomer = await request(server, 'POST', '/api/customers', { name: 'pt arvico' })
+    assert.equal(duplicateCustomer.status, 409)
+    assert.equal(duplicateCustomer.body.error?.code, 'CUSTOMER_ALREADY_EXISTS')
+    const newCustomer = await request(server, 'POST', '/api/customers', { name: 'PT Customer Baru' })
+    assert.equal(newCustomer.status, 201)
+    const mixedCaseDuplicate = await request(server, 'POST', '/api/customers', { name: 'Pt CuStOmEr BaRu' })
+    assert.equal(mixedCaseDuplicate.status, 409)
     const product = await request(server, 'POST', '/api/products', {
       sku: 'PART-1',
       name: 'Model 1',
@@ -73,9 +80,34 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
     })
     assert.equal(product.status, 201)
     assert.equal(product.body.data.spec, 'MODEL-SPEC-1')
+    assert.equal(product.body.data.customerId, customer.body.data.id)
+    assert.equal('customer' in product.body.data, false)
+    const reassigned = await request(server, 'PUT', `/api/products/${product.body.data.id}`, {
+      sku: 'PART-1', name: 'Model 1', spec: 'MODEL-SPEC-1', customerId: newCustomer.body.data.id, initialStock: 10, unit: 'PCS',
+    })
+    assert.equal(reassigned.status, 200)
+    assert.equal(reassigned.body.data.customerId, newCustomer.body.data.id)
+    assert.equal('customer' in reassigned.body.data, false)
+    const invalidCustomerProduct = await request(server, 'POST', '/api/products', {
+      sku: 'INVALID-CUSTOMER', name: 'Invalid customer', customerId: 999999, initialStock: 0, unit: 'PCS',
+    })
+    assert.equal(invalidCustomerProduct.status, 400)
+    const skuVariantA = await request(server, 'POST', '/api/products', {
+      sku: '0560-003S-A00', name: 'Variant A', initialStock: 0, unit: 'PCS',
+    })
+    const skuVariantB = await request(server, 'POST', '/api/products', {
+      sku: '0560S-003-A00', name: 'Variant B', initialStock: 0, unit: 'PCS',
+    })
+    assert.equal(skuVariantA.status, 201)
+    assert.equal(skuVariantB.status, 201)
+    const duplicateSku = await request(server, 'POST', '/api/products', {
+      sku: 'PART-1', name: 'Duplicate', initialStock: 0, unit: 'PCS',
+    })
+    assert.equal(duplicateSku.status, 409)
+    assert.equal(duplicateSku.body.error?.code, 'PRODUCT_SKU_ALREADY_EXISTS')
     const listedProducts = await request(server, 'GET', '/api/products')
-    assert.equal(listedProducts.body.meta?.total, 1)
-    assert.equal(listedProducts.body.data[0].currentStock, 10)
+    assert.equal(listedProducts.body.meta?.total, 3)
+    assert.equal(listedProducts.body.data.find((item: { id: number }) => item.id === product.body.data.id).currentStock, 10)
     const po = await request(server, 'POST', '/api/production-orders', {
       poNumber: 'PO-1',
       customerId: customer.body.data.id,
@@ -144,6 +176,14 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
     assert.equal(mismatch.body.error?.code, 'PRODUCTION_ORDER_PRODUCT_MISMATCH')
     const detail = await request(server, 'GET', `/api/products/${product.body.data.id}`)
     assert.equal(detail.body.data.currentStock, 7)
+    const blockedDelete = await request(server, 'DELETE', `/api/products/${product.body.data.id}`)
+    assert.equal(blockedDelete.status, 409)
+    assert.equal(blockedDelete.body.error?.code, 'PRODUCT_HAS_DEPENDENCIES')
+    const deletable = await request(server, 'POST', '/api/products', {
+      sku: 'DELETE-ME', name: 'Delete me', initialStock: 0, unit: 'PCS',
+    })
+    const deleted = await request(server, 'DELETE', `/api/products/${deletable.body.data.id}`)
+    assert.equal(deleted.status, 204)
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
     await pool.end()

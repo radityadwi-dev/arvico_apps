@@ -15,7 +15,7 @@ export function createServices(database: Pool) {
   const transactions = new TransactionRepository(database)
   return {
     customers: new CustomerService(customers),
-    products: new ProductService(products, customers),
+    products: new ProductService(database, products, customers),
     productionOrders: new ProductionOrderService(database, orders, customers, products),
     transactions: new TransactionService(database, products, orders, transactions),
   }

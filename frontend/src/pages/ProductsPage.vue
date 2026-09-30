@@ -41,6 +41,9 @@
             ></q-td
           >
         </template>
+        <template #body-cell-customer="props">
+          <q-td :props="props">{{ customerStore.getName(props.row.customerId) || '—' }}</q-td>
+        </template>
         <template #body-cell-actions="props">
           <q-td :props="props">
             <q-btn
@@ -63,6 +66,12 @@
                   <q-item v-close-popup clickable @click.stop="openEditDialog(props.row.id)">
                     <q-item-section avatar><q-icon name="edit" color="primary" /></q-item-section>
                     <q-item-section>Edit product</q-item-section>
+                  </q-item>
+                  <q-item v-close-popup clickable @click.stop="confirmDelete(props.row)">
+                    <q-item-section avatar
+                      ><q-icon name="delete" color="negative"
+                    /></q-item-section>
+                    <q-item-section>Delete product</q-item-section>
                   </q-item>
                 </q-list>
               </q-menu>
@@ -142,7 +151,25 @@
               </div>
             </div>
             <q-input v-model="productForm.spec" outlined label="Spec / Model" :disable="isSaving" />
-            <q-input v-model="productForm.customer" outlined label="Customer" :disable="isSaving" />
+            <q-select
+              v-model="productForm.customerId"
+              outlined
+              emit-value
+              map-options
+              label="Customer"
+              :options="customerOptions"
+              option-label="label"
+              option-value="value"
+              use-input
+              fill-input
+              hide-selected
+              input-debounce="0"
+              :loading="customerStore.loading || creatingCustomer"
+              :disable="isSaving || creatingCustomer"
+              clearable
+              @filter="customerSearch = $event"
+              @update:model-value="handleCustomerSelection"
+            />
             <q-input
               v-model.number="productForm.price"
               outlined
@@ -178,18 +205,60 @@
         </q-form>
       </q-card>
     </q-dialog>
+    <q-dialog v-model="deleteDialogOpen" persistent>
+      <q-card style="width: 520px; max-width: 95vw">
+        <q-card-section>
+          <div class="text-h6">Hapus Barang?</div>
+          <div class="q-mt-md"><strong>SKU:</strong> {{ deleteTarget?.sku }}</div>
+          <div><strong>Nama:</strong> {{ deleteTarget?.name }}</div>
+          <p class="q-mt-md q-mb-none">Apakah Anda yakin ingin menghapus barang ini?</p>
+          <q-banner rounded class="q-mt-md bg-orange-1 text-orange-10">
+            Data akan dihapus. Jika barang memiliki transaksi atau PO, data terkait akan diperiksa
+            dan barang tidak akan dihapus.
+          </q-banner>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn flat label="Tidak" no-caps @click="closeDeleteDialog" />
+          <q-btn unelevated color="negative" label="Lanjutkan" no-caps @click="deleteStep = 2" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+    <q-dialog v-model="deleteStepTwoOpen" persistent>
+      <q-card style="width: 520px; max-width: 95vw">
+        <q-card-section>
+          <div class="text-h6">Konfirmasi Penghapusan</div>
+          <p class="q-mt-md">Untuk melanjutkan, ketik SKU:</p>
+          <div class="text-weight-bold q-mb-sm">{{ deleteTarget?.sku }}</div>
+          <q-input v-model="deleteSkuConfirmation" outlined autofocus :disable="isDeleting" />
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn flat label="Batal" no-caps :disable="isDeleting" @click="closeDeleteDialog" />
+          <q-btn
+            unelevated
+            color="negative"
+            label="Hapus Permanen"
+            no-caps
+            :loading="isDeleting"
+            :disable="deleteSkuConfirmation !== deleteTarget?.sku || isDeleting"
+            @click="deleteProduct"
+          />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
   </q-page>
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { Notify } from 'quasar';
 import { useRouter } from 'vue-router';
 import { useInventoryStore } from '@/stores/inventory';
+import { useCustomerStore } from '@/stores/customers';
 import type { Product } from '@/types/domain';
 import ProductSearchBar from '@/components/ProductSearchBar.vue';
 
 const store = useInventoryStore();
+const customerStore = useCustomerStore();
 const router = useRouter();
 const search = ref('');
 const status = ref<string | null>(null);
@@ -198,25 +267,11 @@ const isSaving = ref(false);
 const editingProductId = ref<number | null>(null);
 const isEditing = computed(() => editingProductId.value !== null);
 const statuses = ['Tersedia', 'Habis'];
-const productForm = reactive<
-  Pick<
-    Product,
-    | 'sku'
-    | 'name'
-    | 'spec'
-    | 'customer'
-    | 'category'
-    | 'unit'
-    | 'minStock'
-    | 'price'
-    | 'description'
-    | 'initialStock'
-  >
->({
+const productForm = reactive({
   sku: '',
   name: '',
   spec: '',
-  customer: '',
+  customerId: null as number | string | null,
   category: '',
   unit: 'PCS',
   minStock: 0,
@@ -224,9 +279,36 @@ const productForm = reactive<
   description: '',
   initialStock: 0,
 });
+const customerSearch = ref('');
+const creatingCustomer = ref(false);
+const createCustomerValue = '__create_customer__';
+const customerOptions = computed(() => {
+  const query = customerSearch.value.trim().toLowerCase();
+  const options: Array<{ label: string; value: number | string }> = customerStore.options.filter(
+    (option) => option.label.toLowerCase().includes(query),
+  );
+  if (query && !customerStore.customers.some((customer) => customer.name.toLowerCase() === query))
+    options.push({
+      label: `+ Tambah "${customerSearch.value.trim()}"`,
+      value: createCustomerValue,
+    });
+  return options;
+});
+const deleteDialogOpen = ref(false);
+const deleteStep = ref<1 | 2>(1);
+const deleteStepTwoOpen = computed({
+  get: () => deleteStep.value === 2,
+  set: (value: boolean) => {
+    if (!value) closeDeleteDialog();
+  },
+});
+const deleteTarget = ref<Product | null>(null);
+const deleteSkuConfirmation = ref('');
+const isDeleting = ref(false);
 const filtered = computed(() =>
   store.productRows.filter((product) => {
-    const haystack = `${product.sku} ${product.spec} ${product.customer}`.toLowerCase();
+    const haystack =
+      `${product.sku} ${product.spec} ${customerStore.getName(product.customerId)}`.toLowerCase();
     const matchesSearch = !search.value || haystack.includes(search.value.toLowerCase());
     const matchesStatus =
       !status.value || (status.value === 'Tersedia' ? product.stock > 0 : product.stock === 0);
@@ -241,7 +323,7 @@ const resetForm = () =>
     sku: '',
     name: '',
     spec: '',
-    customer: '',
+    customerId: null,
     category: '',
     unit: 'PCS',
     minStock: 0,
@@ -251,13 +333,13 @@ const resetForm = () =>
   });
 const uniqueCodeRule = (value: string) =>
   !store.products.some(
-    (product) =>
-      product.id !== editingProductId.value &&
-      product.sku.trim().toLowerCase() === value.trim().toLowerCase(),
+    (product) => product.id !== editingProductId.value && product.sku.trim() === value.trim(),
   ) || 'Product code must be unique';
 const openCreateDialog = () => {
   editingProductId.value = null;
   resetForm();
+  customerSearch.value = '';
+  void customerStore.load();
   dialogOpen.value = true;
 };
 const openEditDialog = (productId: number) => {
@@ -268,7 +350,7 @@ const openEditDialog = (productId: number) => {
     sku: product.sku,
     name: product.name,
     spec: product.spec,
-    customer: product.customer,
+    customerId: product.customerId,
     category: product.category,
     unit: product.unit,
     minStock: product.minStock,
@@ -277,20 +359,46 @@ const openEditDialog = (productId: number) => {
     initialStock: product.initialStock,
   });
   dialogOpen.value = true;
+  customerSearch.value = customerStore.getName(product.customerId);
+  void customerStore.load();
+};
+const handleCustomerSelection = async (value: number | string | null) => {
+  if (value !== createCustomerValue) return;
+  const name = customerSearch.value.trim();
+  creatingCustomer.value = true;
+  try {
+    const customer = await customerStore.createOrGet(name);
+    productForm.customerId = customer.id;
+    customerSearch.value = customer.name;
+  } catch (error) {
+    Notify.create({
+      type: 'negative',
+      message: error instanceof Error ? error.message : 'Customer gagal dibuat.',
+      icon: 'error',
+    });
+  } finally {
+    creatingCustomer.value = false;
+  }
 };
 const submitProduct = async () => {
   if (isSaving.value) return;
   isSaving.value = true;
   try {
     if (editingProductId.value === null) {
-      await store.addProduct({ ...productForm });
+      await store.addProduct({
+        ...productForm,
+        customerId: typeof productForm.customerId === 'number' ? productForm.customerId : null,
+      });
       Notify.create({
         type: 'positive',
         message: 'Product added successfully',
         icon: 'check_circle',
       });
     } else {
-      await store.updateProduct(editingProductId.value, { ...productForm });
+      await store.updateProduct(editingProductId.value, {
+        ...productForm,
+        customerId: typeof productForm.customerId === 'number' ? productForm.customerId : null,
+      });
       Notify.create({
         type: 'positive',
         message: 'Product updated successfully',
@@ -300,16 +408,53 @@ const submitProduct = async () => {
     dialogOpen.value = false;
     editingProductId.value = null;
     resetForm();
-  } catch {
+  } catch (error) {
     Notify.create({
       type: 'negative',
-      message: 'Failed to add product. Please check the form and try again.',
+      message: error instanceof Error ? error.message : 'Failed to save product.',
       icon: 'error',
     });
   } finally {
     isSaving.value = false;
   }
 };
+const confirmDelete = (product: Product) => {
+  deleteTarget.value = product;
+  deleteSkuConfirmation.value = '';
+  deleteStep.value = 1;
+  deleteDialogOpen.value = true;
+};
+const closeDeleteDialog = () => {
+  deleteDialogOpen.value = false;
+  deleteStep.value = 1;
+  deleteTarget.value = null;
+  deleteSkuConfirmation.value = '';
+};
+const deleteProduct = async () => {
+  if (!deleteTarget.value || deleteSkuConfirmation.value !== deleteTarget.value.sku) return;
+  isDeleting.value = true;
+  try {
+    await store.deleteProduct(deleteTarget.value.id);
+    Notify.create({
+      type: 'positive',
+      message: 'Product deleted successfully',
+      icon: 'check_circle',
+    });
+    closeDeleteDialog();
+  } catch (error) {
+    Notify.create({
+      type: 'negative',
+      message: error instanceof Error ? error.message : 'Product gagal dihapus.',
+      icon: 'error',
+    });
+  } finally {
+    isDeleting.value = false;
+  }
+};
+onMounted(() => {
+  void store.loadProducts();
+  void customerStore.load();
+});
 const viewDetail = (productId: number) => {
   void router.push(`/products/${productId}`);
 };

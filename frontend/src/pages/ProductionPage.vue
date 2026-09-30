@@ -12,6 +12,8 @@
         icon="add"
         label="Tambah PO"
         no-caps
+        :loading="formLoading"
+        :disable="formLoading"
         @click="openAddDialog"
       />
     </div>
@@ -111,9 +113,18 @@
                   map-options
                   label="Customer *"
                   :options="formCustomerOptions"
-                  :disable="!form.productId || isSaving"
+                  option-label="label"
+                  option-value="value"
+                  use-input
+                  fill-input
+                  hide-selected
+                  input-debounce="0"
+                  :loading="customerStore.loading || creatingCustomer"
+                  :disable="!form.productId || isSaving || creatingCustomer"
                   :hint="form.productId ? '' : 'Pilih Part / Model terlebih dahulu'"
                   :rules="[(value) => Boolean(value) || 'Customer wajib diisi']"
+                  @filter="customerSearch = $event"
+                  @update:model-value="handleCustomerSelection"
                 />
               </div>
             </div>
@@ -172,9 +183,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { Notify } from 'quasar';
 import { useInventoryStore } from '@/stores/inventory';
+import { useCustomerStore } from '@/stores/customers';
 import {
   type ProductionInput,
   type ProductionOrder,
@@ -193,6 +205,7 @@ type ProductionTableRow = {
   [key: string]: unknown;
 };
 const inventoryStore = useInventoryStore();
+const customerStore = useCustomerStore();
 const productionStore = useProductionStore();
 const selectedCustomer = ref<string | null>(null);
 const search = ref('');
@@ -201,8 +214,15 @@ const deleteDialogOpen = ref(false);
 const editingId = ref<number | null>(null);
 const deleteTarget = ref<ProductionOrder | null>(null);
 const isSaving = ref(false);
+const formLoading = ref(false);
+const customerSearch = ref('');
+const creatingCustomer = ref(false);
+const createCustomerValue = '__create_customer__';
 const customerOptions = computed(() =>
-  productionStore.customers.map((value) => ({ label: value, value })),
+  [...new Set(productionStore.orders.map((order) => order.customer))].map((name) => ({
+    label: name,
+    value: name,
+  })),
 );
 const productOptions = computed(() =>
   inventoryStore.products.map((product) => ({
@@ -212,18 +232,26 @@ const productOptions = computed(() =>
 );
 const selectedProduct = computed(() => inventoryStore.product(form.productId));
 const formCustomerOptions = computed(() => {
-  const customerId = selectedProduct.value?.customerId;
-  const available = customerId
-    ? productionStore.customersData.filter((customer) => customer.id === customerId)
-    : productionStore.customersData;
-  return available.map((customer) => ({ label: customer.name, value: customer.id }));
+  const query = customerSearch.value.trim().toLowerCase();
+  const available = customerStore.customers.filter((customer) =>
+    customer.name.toLowerCase().includes(query),
+  );
+  const options: Array<{ label: string; value: number | string }> = available.map((customer) => ({
+    label: customer.name,
+    value: customer.id,
+  }));
+  if (query && !customerStore.customers.some((customer) => customer.name.toLowerCase() === query))
+    options.push({
+      label: `+ Tambah "${customerSearch.value.trim()}"`,
+      value: createCustomerValue,
+    });
+  return options;
 });
 const filteredOrders = computed(() => {
   const query = search.value.trim().toLowerCase();
   return productionStore.orders.flatMap((order) => {
     if (selectedCustomer.value && order.customer !== selectedCustomer.value) return [];
-    const product = inventoryStore.product(order.productId);
-    if (!product) return [];
+    const product = order.product;
     const partModel = product.sku || product.name;
     if (query && !`${order.poNumber} ${partModel}`.toLowerCase().includes(query)) return [];
     return [{ order, product, partModel }];
@@ -233,9 +261,7 @@ const activityDates = computed(() =>
   [
     ...new Set(
       filteredOrders.value.flatMap(({ order }) =>
-        inventoryStore.transactions
-          .filter((transaction) => transaction.productionOrderId === order.id)
-          .map((transaction) => transaction.date),
+        order.transactions.map((transaction) => transaction.date),
       ),
     ),
   ].sort(),
@@ -272,9 +298,7 @@ const columns = computed(() => [
 ]);
 const rows = computed<ProductionTableRow[]>(() => {
   return filteredOrders.value.map(({ order, product, partModel }) => {
-    const movements = inventoryStore.transactions.filter(
-      (transaction) => transaction.productionOrderId === order.id,
-    );
+    const movements = order.transactions;
     const row: ProductionTableRow = {
       id: order.id,
       order,
@@ -282,7 +306,7 @@ const rows = computed<ProductionTableRow[]>(() => {
       poNumber: order.poNumber,
       partModel,
       wireSteel: order.wireSteel,
-      finishGood: product.stock,
+      finishGood: product.currentStock,
       pcsKg: order.pcsKg,
       doNumbers: [
         ...new Set(
@@ -326,30 +350,66 @@ function resetForm() {
     targetQuantity: undefined,
   });
 }
-function openAddDialog() {
+async function openAddDialog() {
   editingId.value = null;
   resetForm();
-  dialogOpen.value = true;
+  formLoading.value = true;
+  try {
+    await Promise.all([inventoryStore.loadProducts(), customerStore.load()]);
+    customerSearch.value = '';
+    dialogOpen.value = true;
+  } catch (error) {
+    Notify.create({
+      type: 'negative',
+      message: error instanceof Error ? error.message : 'Data form PO gagal dimuat.',
+      icon: 'error',
+    });
+  } finally {
+    formLoading.value = false;
+  }
 }
+const handleCustomerSelection = async (value: number | string | null) => {
+  if (value !== createCustomerValue) return;
+  const name = customerSearch.value.trim();
+  creatingCustomer.value = true;
+  try {
+    const customer = await customerStore.createOrGet(name);
+    form.customerId = customer.id;
+    customerSearch.value = customer.name;
+  } catch (error) {
+    Notify.create({
+      type: 'negative',
+      message: error instanceof Error ? error.message : 'Customer gagal dibuat.',
+      icon: 'error',
+    });
+  } finally {
+    creatingCustomer.value = false;
+  }
+};
 watch(
   () => form.productId,
   (productId) => {
     const options = formCustomerOptions.value;
-    if (!productId || !options.some((option) => option.value === form.customerId))
-      form.customerId = options.length === 1 ? (options[0]?.value ?? null) : null;
+    if (!productId || !options.some((option) => option.value === form.customerId)) {
+      const value =
+        selectedProduct.value?.customerId ?? (options.length === 1 ? options[0]?.value : null);
+      form.customerId = typeof value === 'number' ? value : null;
+    }
   },
 );
 function openEditDialog(order: ProductionOrder) {
   editingId.value = order.id;
   Object.assign(form, order);
+  customerSearch.value = order.customer;
   dialogOpen.value = true;
 }
 async function saveOrder() {
   if (isSaving.value) return;
   isSaving.value = true;
   try {
-    if (editingId.value === null) await productionStore.addOrder({ ...form });
-    else await productionStore.updateOrder(editingId.value, { ...form });
+    const customerId = typeof form.customerId === 'number' ? form.customerId : null;
+    if (editingId.value === null) await productionStore.addOrder({ ...form, customerId });
+    else await productionStore.updateOrder(editingId.value, { ...form, customerId });
     dialogOpen.value = false;
     Notify.create({ type: 'positive', message: 'PO berhasil disimpan.', icon: 'check_circle' });
   } catch (error) {
@@ -381,6 +441,9 @@ function deleteOrder() {
 function formatNumber(value: number | null | undefined) {
   return value === null || value === undefined ? '—' : value.toLocaleString('id-ID');
 }
+onMounted(() => {
+  void productionStore.load();
+});
 </script>
 
 <style scoped>

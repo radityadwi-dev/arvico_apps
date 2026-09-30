@@ -1,4 +1,5 @@
 import type { ListResult, ProductionOrder } from '../types/domain'
+import type { TransactionType } from '../types/domain'
 import type { Queryable } from './database.types'
 
 type Row = {
@@ -6,7 +7,6 @@ type Row = {
   po_number: string
   customer_id: string
   customer_name: string
-  customer_code: string | null
   product_id: string
   sku: string
   product_name: string
@@ -17,19 +17,23 @@ type Row = {
   target_quantity: string
   created_at: Date
   updated_at: Date
+  transactions: Array<{
+    id: number
+    type: TransactionType
+    quantity: number
+    date: string
+    doNumber: string | null
+  }>
 }
-const select = `po.id, po.po_number, po.customer_id, c.name AS customer_name, c.code AS customer_code, po.product_id, p.sku, p.name AS product_name, p.unit, ps.current_stock, po.wire_steel, po.pcs_per_kg, po.target_quantity, po.created_at, po.updated_at FROM production_orders po JOIN customers c ON c.id = po.customer_id JOIN products p ON p.id = po.product_id JOIN product_stock ps ON ps.product_id = p.id`
+const select = `po.id, po.po_number, po.customer_id, c.name AS customer_name, po.product_id, p.sku, p.name AS product_name, p.unit, ps.current_stock, po.wire_steel, po.pcs_per_kg, po.target_quantity, po.created_at, po.updated_at,
+  COALESCE((SELECT json_agg(json_build_object('id', t.id, 'type', t.type, 'quantity', t.quantity, 'date', t.date, 'doNumber', t.do_number) ORDER BY t.date, t.id)
+    FROM transactions t WHERE t.production_order_id = po.id), '[]'::json) AS transactions
+  FROM production_orders po JOIN customers c ON c.id = po.customer_id JOIN products p ON p.id = po.product_id JOIN product_stock ps ON ps.product_id = p.id`
 const map = (row: Row): ProductionOrder => ({
   id: Number(row.id),
   poNumber: row.po_number,
   customerId: Number(row.customer_id),
-  customer: {
-    id: Number(row.customer_id),
-    name: row.customer_name,
-    code: row.customer_code,
-    createdAt: '',
-    updatedAt: '',
-  },
+  customerName: row.customer_name,
   productId: Number(row.product_id),
   product: {
     id: Number(row.product_id),
@@ -43,6 +47,7 @@ const map = (row: Row): ProductionOrder => ({
   targetQuantity: Number(row.target_quantity),
   createdAt: row.created_at.toISOString(),
   updatedAt: row.updated_at.toISOString(),
+  transactions: row.transactions ?? [],
 })
 export type ProductionOrderFilters = { customerId?: number; productId?: number; search?: string }
 export class ProductionOrderRepository {

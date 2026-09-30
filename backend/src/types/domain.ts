@@ -14,7 +14,6 @@ export interface Product {
   name: string
   spec: string
   customerId: number | null
-  customer: Customer | null
   initialStock: number
   currentStock: number
   unit: string
@@ -26,7 +25,7 @@ export interface ProductionOrder {
   id: number
   poNumber: string
   customerId: number
-  customer: Customer
+  customerName: string
   productId: number
   product: Pick<Product, 'id' | 'sku' | 'name' | 'unit' | 'currentStock'>
   wireSteel: string
@@ -34,6 +33,7 @@ export interface ProductionOrder {
   targetQuantity: number
   createdAt: string
   updatedAt: string
+  transactions: Array<Pick<StockTransaction, 'id' | 'type' | 'quantity' | 'date' | 'doNumber'>>
 }
 
 export interface StockTransaction {

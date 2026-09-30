@@ -118,7 +118,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Notify } from 'quasar';
 import { useInventoryStore } from '@/stores/inventory';
@@ -127,6 +127,9 @@ import type { TransactionType } from '@/types/domain';
 
 const store = useInventoryStore();
 const productionStore = useProductionStore();
+onMounted(() => {
+  void Promise.all([store.loadProducts(), store.loadTransactions(), productionStore.load()]);
+});
 const route = useRoute();
 const router = useRouter();
 const isSaving = ref(false);

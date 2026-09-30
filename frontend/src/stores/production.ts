@@ -1,7 +1,6 @@
-import { computed, ref } from 'vue';
+import { ref } from 'vue';
 import { defineStore } from 'pinia';
 import { api } from '@/services/api';
-import type { Customer } from '@/types/domain';
 
 export interface ProductionOrder {
   id: number;
@@ -12,6 +11,14 @@ export interface ProductionOrder {
   wireSteel: string;
   pcsKg: number;
   targetQuantity?: number;
+  product: { id: number; sku: string; name: string; unit: string; currentStock: number };
+  transactions: Array<{
+    id: number;
+    type: 'IN' | 'OUT';
+    quantity: number;
+    date: string;
+    doNumber: string | null;
+  }>;
 }
 export type ProductionInput = {
   poNumber: string;
@@ -26,42 +33,44 @@ type BackendOrder = {
   poNumber: string;
   productId: number;
   customerId: number;
-  customer: { name: string };
+  customerName: string;
   wireSteel: string;
   pcsPerKg: number;
   targetQuantity: number;
+  product: { id: number; sku: string; name: string; unit: string; currentStock: number };
+  transactions: Array<{
+    id: number;
+    type: 'IN' | 'OUT';
+    quantity: number;
+    date: string;
+    doNumber: string | null;
+  }>;
 };
 const mapOrder = (o: BackendOrder): ProductionOrder => ({
   id: o.id,
   poNumber: o.poNumber,
   productId: o.productId,
   customerId: o.customerId,
-  customer: o.customer.name,
+  customer: o.customerName,
   wireSteel: o.wireSteel,
   pcsKg: o.pcsPerKg,
   targetQuantity: o.targetQuantity,
+  product: o.product,
+  transactions: o.transactions,
 });
 
 export const useProductionStore = defineStore('production', () => {
   const orders = ref<ProductionOrder[]>([]);
-  const customersData = ref<Customer[]>([]);
   const loading = ref(false);
   const error = ref<string | null>(null);
   let loaded = false;
-  const customers = computed(() =>
-    customersData.value.map((customer) => customer.name).sort((a, b) => a.localeCompare(b)),
-  );
   async function load() {
     if (loading.value) return;
     loading.value = true;
     error.value = null;
     try {
-      const [orderData, customerData] = await Promise.all([
-        api.get<BackendOrder[]>('/api/production-orders'),
-        api.get<Customer[]>('/api/customers'),
-      ]);
+      const orderData = await api.get<BackendOrder[]>('/api/production-orders');
       orders.value = orderData.map(mapOrder);
-      customersData.value = customerData;
       loaded = true;
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : 'Gagal mengambil data dari server.';
@@ -102,11 +111,8 @@ export const useProductionStore = defineStore('production', () => {
     void _id;
     throw new Error('Backend tidak menyediakan endpoint DELETE production order');
   }
-  void load().catch(() => undefined);
   return {
     orders,
-    customers,
-    customersData,
     loading,
     error,
     load,

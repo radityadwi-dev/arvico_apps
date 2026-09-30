@@ -5,11 +5,10 @@ import type { Product, Transaction } from '@/types/domain';
 
 type ProductResponse = Omit<
   Product,
-  'customer' | 'category' | 'minStock' | 'price' | 'description' | 'stock'
-> & { customer: { name: string } | null; currentStock: number };
+  'category' | 'minStock' | 'price' | 'description' | 'stock'
+> & { currentStock: number };
 const mapProduct = (value: ProductResponse): Product => ({
   ...value,
-  customer: value.customer?.name ?? '',
   category: '',
   minStock: 0,
   price: 0,
@@ -20,24 +19,31 @@ const mapProduct = (value: ProductResponse): Product => ({
 export const useInventoryStore = defineStore('inventory', () => {
   const products = ref<Product[]>([]);
   const transactions = ref<Transaction[]>([]);
-  const customers = ref<{ id: number; name: string }[]>([]);
   const loading = ref(false);
   const error = ref<string | null>(null);
-  let loaded = false;
+  let productsLoaded = false;
+  let transactionsLoaded = false;
+  async function loadProducts() {
+    if (productsLoaded) return;
+    loading.value = true;
+    try {
+      products.value = (await api.get<ProductResponse[]>('/api/products')).map(mapProduct);
+      productsLoaded = true;
+    } finally {
+      loading.value = false;
+    }
+  }
+  async function loadTransactions() {
+    if (transactionsLoaded) return;
+    transactions.value = await api.get<Transaction[]>('/api/transactions');
+    transactionsLoaded = true;
+  }
   async function load() {
     if (loading.value) return;
     loading.value = true;
     error.value = null;
     try {
-      const [productData, transactionData, customerData] = await Promise.all([
-        api.get<ProductResponse[]>('/api/products'),
-        api.get<Transaction[]>('/api/transactions'),
-        api.get<{ id: number; name: string }[]>('/api/customers'),
-      ]);
-      products.value = productData.map(mapProduct);
-      transactions.value = transactionData;
-      customers.value = customerData;
-      loaded = true;
+      await Promise.all([loadProducts(), loadTransactions()]);
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : 'Gagal mengambil data dari server.';
       throw cause;
@@ -46,7 +52,7 @@ export const useInventoryStore = defineStore('inventory', () => {
     }
   }
   async function ensureLoaded() {
-    if (!loaded) await load();
+    await loadProducts();
   }
   const productRows = computed(() => products.value);
   const totalProducts = computed(() => products.value.length);
@@ -64,17 +70,8 @@ export const useInventoryStore = defineStore('inventory', () => {
       .sort((a, b) => Date.parse(b.date) - Date.parse(a.date) || b.id - a.id),
   );
   const product = (id: number) => products.value.find((item) => item.id === id);
-  function resolveCustomer(input: { customer?: string; customerId?: number | null }) {
-    return (
-      input.customerId ??
-      customers.value.find(
-        (customer) => customer.name.toLowerCase() === (input.customer ?? '').trim().toLowerCase(),
-      )?.id ??
-      null
-    );
-  }
   async function addProduct(
-    input: Omit<Product, 'id' | 'stock' | 'currentStock' | 'customerId'> & {
+    input: Pick<Product, 'sku' | 'name' | 'spec' | 'unit' | 'initialStock'> & {
       customerId?: number | null;
     },
   ) {
@@ -82,7 +79,7 @@ export const useInventoryStore = defineStore('inventory', () => {
       sku: input.sku,
       name: input.name,
       spec: input.spec,
-      customerId: resolveCustomer(input),
+      customerId: input.customerId ?? null,
       initialStock: input.initialStock,
       unit: input.unit,
     });
@@ -91,7 +88,7 @@ export const useInventoryStore = defineStore('inventory', () => {
   }
   async function updateProduct(
     id: number,
-    input: Omit<Product, 'id' | 'stock' | 'currentStock' | 'customerId'> & {
+    input: Pick<Product, 'sku' | 'name' | 'spec' | 'unit' | 'initialStock'> & {
       customerId?: number | null;
     },
   ) {
@@ -99,7 +96,7 @@ export const useInventoryStore = defineStore('inventory', () => {
       sku: input.sku,
       name: input.name,
       spec: input.spec,
-      customerId: resolveCustomer(input),
+      customerId: input.customerId ?? null,
       initialStock: input.initialStock,
       unit: input.unit,
     });
@@ -149,11 +146,13 @@ export const useInventoryStore = defineStore('inventory', () => {
     await load();
     return updated;
   }
-  void load().catch(() => undefined);
+  async function deleteProduct(id: number) {
+    await api.delete(`/api/products/${id}`);
+    products.value = products.value.filter((product) => product.id !== id);
+  }
   return {
     products,
     transactions,
-    customers,
     productRows,
     totalProducts,
     totalStock,
@@ -164,9 +163,12 @@ export const useInventoryStore = defineStore('inventory', () => {
     loading,
     error,
     load,
+    loadProducts,
+    loadTransactions,
     ensureLoaded,
     addProduct,
     updateProduct,
+    deleteProduct,
     addTransaction,
     updateTransaction,
     product,

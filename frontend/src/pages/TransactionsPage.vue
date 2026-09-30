@@ -78,10 +78,13 @@
   >
 </template>
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { useInventoryStore } from '@/stores/inventory';
 const store = useInventoryStore();
+onMounted(() => {
+  void store.load();
+});
 const route = useRoute();
 const productId = computed(() => {
   const value = route.query.productId;
