@@ -152,7 +152,7 @@
             </div>
             <q-input v-model="productForm.spec" outlined label="Spec / Model" :disable="isSaving" />
             <q-select
-              v-model="productForm.customerId"
+              v-model="customerSelection"
               outlined
               emit-value
               map-options
@@ -279,6 +279,7 @@ const productForm = reactive({
   description: '',
   initialStock: 0,
 });
+const customerSelection = ref<number | string | null>(null);
 const customerSearch = ref('');
 const creatingCustomer = ref(false);
 const createCustomerValue = '__create_customer__';
@@ -338,6 +339,7 @@ const uniqueCodeRule = (value: string) =>
 const openCreateDialog = () => {
   editingProductId.value = null;
   resetForm();
+  customerSelection.value = null;
   customerSearch.value = '';
   void customerStore.load();
   dialogOpen.value = true;
@@ -358,6 +360,7 @@ const openEditDialog = (productId: number) => {
     description: product.description,
     initialStock: product.initialStock,
   });
+  customerSelection.value = product.customerId;
   dialogOpen.value = true;
   customerSearch.value = customerStore.getName(product.customerId);
   void customerStore.load();
@@ -368,6 +371,7 @@ const handleCustomerSelection = async (value: number | string | null) => {
   creatingCustomer.value = true;
   try {
     const customer = await customerStore.createOrGet(name);
+    customerSelection.value = customer.id;
     productForm.customerId = customer.id;
     customerSearch.value = customer.name;
   } catch (error) {
@@ -384,10 +388,11 @@ const submitProduct = async () => {
   if (isSaving.value) return;
   isSaving.value = true;
   try {
+    const customerId = typeof customerSelection.value === 'number' ? customerSelection.value : null;
     if (editingProductId.value === null) {
       await store.addProduct({
         ...productForm,
-        customerId: typeof productForm.customerId === 'number' ? productForm.customerId : null,
+        customerId,
       });
       Notify.create({
         type: 'positive',
@@ -397,7 +402,7 @@ const submitProduct = async () => {
     } else {
       await store.updateProduct(editingProductId.value, {
         ...productForm,
-        customerId: typeof productForm.customerId === 'number' ? productForm.customerId : null,
+        customerId,
       });
       Notify.create({
         type: 'positive',
