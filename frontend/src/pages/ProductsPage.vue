@@ -384,11 +384,15 @@ const handleCustomerSelection = async (value: number | string | null) => {
     creatingCustomer.value = false;
   }
 };
+const normalizeCustomerId = (value: number | string | null): number | null => {
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+};
 const submitProduct = async () => {
   if (isSaving.value) return;
   isSaving.value = true;
   try {
-    const customerId = typeof customerSelection.value === 'number' ? customerSelection.value : null;
+    const customerId = normalizeCustomerId(customerSelection.value);
     if (editingProductId.value === null) {
       await store.addProduct({
         ...productForm,

@@ -407,7 +407,9 @@ async function saveOrder() {
   if (isSaving.value) return;
   isSaving.value = true;
   try {
-    const customerId = typeof form.customerId === 'number' ? form.customerId : null;
+    const parsedCustomerId =
+      typeof form.customerId === 'number' ? form.customerId : Number(form.customerId);
+    const customerId = Number.isInteger(parsedCustomerId) && parsedCustomerId > 0 ? parsedCustomerId : null;
     if (editingId.value === null) await productionStore.addOrder({ ...form, customerId });
     else await productionStore.updateOrder(editingId.value, { ...form, customerId });
     dialogOpen.value = false;
