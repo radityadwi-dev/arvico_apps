@@ -13,6 +13,9 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  if (path === '/api/products' && typeof init?.body === 'string') {
+    console.log('[PRODUCT DEBUG] serialized request body:', init.body);
+  }
   const response = await fetch(`${BASE_URL}${path}`, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...init?.headers },

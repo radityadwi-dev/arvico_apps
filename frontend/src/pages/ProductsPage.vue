@@ -167,8 +167,12 @@
               :loading="customerStore.loading || creatingCustomer"
               :disable="isSaving || creatingCustomer"
               clearable
-              @filter="customerSearch = $event"
+              @filter="handleCustomerFilter"
               @update:model-value="handleCustomerSelection"
+              @popup-show="traceCustomerPopup('SHOW')"
+              @popup-hide="traceCustomerPopup('HIDE')"
+              @focus="traceCustomerPopup('FOCUS')"
+              @blur="traceCustomerPopup('BLUR')"
             />
             <q-input
               v-model.number="productForm.price"
@@ -249,7 +253,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { Notify } from 'quasar';
 import { useRouter } from 'vue-router';
 import { useInventoryStore } from '@/stores/inventory';
@@ -283,6 +287,33 @@ const customerSelection = ref<number | string | null>(null);
 const customerSearch = ref('');
 const creatingCustomer = ref(false);
 const createCustomerValue = '__create_customer__';
+const traceCustomerSelectionSet = (newValue: number | string | null, source: string) => {
+  console.log(`[CUSTOMER TRACE] ${source}`);
+  console.log('[CUSTOMER TRACE] BEFORE:', customerSelection.value);
+  console.log('[CUSTOMER TRACE] SET TO:', newValue);
+  customerSelection.value = newValue;
+  console.log('[CUSTOMER TRACE] AFTER:', customerSelection.value);
+};
+watch(customerSelection, (newValue, oldValue) => {
+  console.log('[CUSTOMER TRACE] WATCH:', { oldValue, newValue });
+});
+const handleCustomerFilter = (value: string) => {
+  console.log('[CUSTOMER TRACE] FILTER BEFORE:', {
+    customerSearch: customerSearch.value,
+    customerSelection: customerSelection.value,
+  });
+  customerSearch.value = value;
+  console.log('[CUSTOMER TRACE] FILTER AFTER:', {
+    customerSearch: customerSearch.value,
+    customerSelection: customerSelection.value,
+  });
+};
+const traceCustomerPopup = (event: string) => {
+  console.log(`[CUSTOMER TRACE] QSELECT ${event}:`, {
+    customerSelection: customerSelection.value,
+    customerSearch: customerSearch.value,
+  });
+};
 const customerOptions = computed(() => {
   const query = customerSearch.value.trim().toLowerCase();
   const options: Array<{ label: string; value: number | string }> = customerStore.options.filter(
@@ -319,7 +350,11 @@ const filtered = computed(() =>
 const requiredRule = (value: string) => Boolean(value?.trim()) || 'This field is required';
 const nonNegativeRule = (value: number) =>
   (Number.isFinite(value) && value >= 0) || 'Value cannot be negative';
-const resetForm = () =>
+const resetForm = () => {
+  console.log('[CUSTOMER TRACE] resetForm BEFORE:', {
+    customerSelection: customerSelection.value,
+    productFormCustomerId: productForm.customerId,
+  });
   Object.assign(productForm, {
     sku: '',
     name: '',
@@ -332,21 +367,29 @@ const resetForm = () =>
     description: '',
     initialStock: 0,
   });
+  console.log('[CUSTOMER TRACE] resetForm AFTER:', {
+    customerSelection: customerSelection.value,
+    productFormCustomerId: productForm.customerId,
+  });
+};
 const uniqueCodeRule = (value: string) =>
   !store.products.some(
     (product) => product.id !== editingProductId.value && product.sku.trim() === value.trim(),
   ) || 'Product code must be unique';
 const openCreateDialog = () => {
+  console.log('[CUSTOMER TRACE] openCreateDialog BEFORE:', customerSelection.value);
   editingProductId.value = null;
   resetForm();
-  customerSelection.value = null;
+  traceCustomerSelectionSet(null, 'openCreateDialog reset');
   customerSearch.value = '';
   void customerStore.load();
   dialogOpen.value = true;
+  console.log('[CUSTOMER TRACE] openCreateDialog AFTER:', customerSelection.value);
 };
 const openEditDialog = (productId: number) => {
   const product = store.products.find((item) => item.id === productId);
   if (!product) return;
+  console.log('[CUSTOMER TRACE] openEditDialog BEFORE:', customerSelection.value);
   editingProductId.value = productId;
   Object.assign(productForm, {
     sku: product.sku,
@@ -360,18 +403,21 @@ const openEditDialog = (productId: number) => {
     description: product.description,
     initialStock: product.initialStock,
   });
-  customerSelection.value = product.customerId;
+  traceCustomerSelectionSet(product.customerId, 'openEditDialog load product customer');
   dialogOpen.value = true;
   customerSearch.value = customerStore.getName(product.customerId);
   void customerStore.load();
 };
 const handleCustomerSelection = async (value: number | string | null) => {
+  console.log('[CUSTOMER TRACE] QSELECT UPDATE:', value);
+  console.log('[CUSTOMER TRACE] QSELECT VALUE TYPEOF:', typeof value);
+  console.log('[CUSTOMER TRACE] customerSelection AFTER QSELECT:', customerSelection.value);
   if (value !== createCustomerValue) return;
   const name = customerSearch.value.trim();
   creatingCustomer.value = true;
   try {
     const customer = await customerStore.createOrGet(name);
-    customerSelection.value = customer.id;
+    traceCustomerSelectionSet(customer.id, 'handleCustomerSelection create customer');
     productForm.customerId = customer.id;
     customerSearch.value = customer.name;
   } catch (error) {
@@ -393,21 +439,28 @@ const submitProduct = async () => {
   isSaving.value = true;
   try {
     const customerId = normalizeCustomerId(customerSelection.value);
+    console.log('[PRODUCT DEBUG] customerSelection:', customerSelection.value);
+    console.log('[PRODUCT DEBUG] typeof:', typeof customerSelection.value);
+    console.log('[PRODUCT DEBUG] normalized:', customerId);
     if (editingProductId.value === null) {
-      await store.addProduct({
+      const payload = {
         ...productForm,
         customerId,
-      });
+      };
+      console.log('[PRODUCT DEBUG] final payload before addProduct:', payload);
+      await store.addProduct(payload);
       Notify.create({
         type: 'positive',
         message: 'Product added successfully',
         icon: 'check_circle',
       });
     } else {
-      await store.updateProduct(editingProductId.value, {
+      const payload = {
         ...productForm,
         customerId,
-      });
+      };
+      console.log('[PRODUCT DEBUG] final payload before updateProduct:', payload);
+      await store.updateProduct(editingProductId.value, payload);
       Notify.create({
         type: 'positive',
         message: 'Product updated successfully',

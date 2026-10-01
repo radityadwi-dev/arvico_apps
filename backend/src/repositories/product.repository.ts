@@ -1,5 +1,6 @@
 import type { ListResult, Product } from '../types/domain'
 import type { Queryable } from './database.types'
+import { AppError } from '../middleware/errorHandler'
 
 type ProductRow = {
   id: string
@@ -45,11 +46,21 @@ export class ProductRepository {
     initialStock: number
     unit: string
   }): Promise<Product> {
-    const result = await this.database.query<ProductRow>(
-      `WITH inserted AS (INSERT INTO products (sku, name, spec, customer_id, initial_stock, unit) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id) SELECT ${selectProduct} WHERE p.id = (SELECT id FROM inserted)`,
+    const inserted = await this.database.query<{ id: string }>(
+      'INSERT INTO products (sku, name, spec, customer_id, initial_stock, unit) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
       [input.sku, input.name, input.spec, input.customerId ?? null, input.initialStock, input.unit],
     )
-    return map(result.rows[0])
+    const insertedProductId = inserted.rows[0]?.id
+    if (!insertedProductId)
+      throw new AppError(500, 'PRODUCT_CREATE_FAILED', 'Product was inserted but no ID was returned')
+
+    const result = await this.database.query<ProductRow>(
+      `SELECT ${selectProduct} WHERE p.id = $1`,
+      [insertedProductId],
+    )
+    const row = result.rows[0]
+    if (!row) throw new AppError(500, 'PRODUCT_CREATE_FAILED', 'Product was inserted but could not be read back')
+    return map(row)
   }
   async update(
     id: number,

@@ -1,4 +1,4 @@
-import { AppError } from '../middleware/errorHandler'
+  import { AppError } from '../middleware/errorHandler'
 import { CustomerRepository } from '../repositories/customer.repository'
 import { ProductRepository } from '../repositories/product.repository'
 import type { Pool } from 'pg'

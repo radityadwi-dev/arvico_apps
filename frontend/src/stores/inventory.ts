@@ -75,14 +75,16 @@ export const useInventoryStore = defineStore('inventory', () => {
       customerId?: number | null;
     },
   ) {
-    const created = await api.post<ProductResponse>('/api/products', {
+    const payload = {
       sku: input.sku,
       name: input.name,
       spec: input.spec,
       customerId: input.customerId ?? null,
       initialStock: input.initialStock,
       unit: input.unit,
-    });
+    };
+    console.log('[PRODUCT DEBUG] final payload sent to POST /api/products:', payload);
+    const created = await api.post<ProductResponse>('/api/products', payload);
     products.value.push(mapProduct(created));
     return created;
   }
