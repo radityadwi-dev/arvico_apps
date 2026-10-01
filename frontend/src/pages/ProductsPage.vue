@@ -376,17 +376,17 @@ const uniqueCodeRule = (value: string) =>
   !store.products.some(
     (product) => product.id !== editingProductId.value && product.sku.trim() === value.trim(),
   ) || 'Product code must be unique';
-const openCreateDialog = () => {
+const openCreateDialog = async () => {
   console.log('[CUSTOMER TRACE] openCreateDialog BEFORE:', customerSelection.value);
   editingProductId.value = null;
   resetForm();
   traceCustomerSelectionSet(null, 'openCreateDialog reset');
   customerSearch.value = '';
-  void customerStore.load();
+  await customerStore.load();
   dialogOpen.value = true;
   console.log('[CUSTOMER TRACE] openCreateDialog AFTER:', customerSelection.value);
 };
-const openEditDialog = (productId: number) => {
+const openEditDialog = async (productId: number) => {
   const product = store.products.find((item) => item.id === productId);
   if (!product) return;
   console.log('[CUSTOMER TRACE] openEditDialog BEFORE:', customerSelection.value);
@@ -404,9 +404,9 @@ const openEditDialog = (productId: number) => {
     initialStock: product.initialStock,
   });
   traceCustomerSelectionSet(product.customerId, 'openEditDialog load product customer');
-  dialogOpen.value = true;
+  await customerStore.load();
   customerSearch.value = customerStore.getName(product.customerId);
-  void customerStore.load();
+  dialogOpen.value = true;
 };
 const handleCustomerSelection = async (value: number | string | null) => {
   console.log('[CUSTOMER TRACE] QSELECT UPDATE:', value);

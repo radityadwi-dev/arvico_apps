@@ -7,18 +7,34 @@ export const useCustomerStore = defineStore('customers', () => {
   const customers = ref<Customer[]>([]);
   const loading = ref(false);
   let loaded = false;
+  let loadPromise: Promise<Customer[]> | null = null;
 
   async function load(force = false) {
     if (loaded && !force) return customers.value;
-    if (loading.value) return customers.value;
+    if (loadPromise) return loadPromise;
+
     loading.value = true;
-    try {
-      customers.value = await api.get<Customer[]>('/api/customers');
-      loaded = true;
-      return customers.value;
-    } finally {
-      loading.value = false;
-    }
+    loadPromise = api
+      .get<Customer[]>('/api/customers', { cache: 'no-store' })
+      .then((result) => {
+        customers.value = result;
+        loaded = true;
+        return customers.value;
+      })
+      .catch((error: unknown) => {
+        // A raw 304 has no JSON body. Keep an already-populated local list usable.
+        if (error instanceof ApiError && error.status === 304 && customers.value.length > 0) {
+          loaded = true;
+          return customers.value;
+        }
+        throw error;
+      })
+      .finally(() => {
+        loading.value = false;
+        loadPromise = null;
+      });
+
+    return loadPromise;
   }
 
   const options = computed(() =>
