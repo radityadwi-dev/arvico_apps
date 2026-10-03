@@ -160,18 +160,9 @@
               :options="customerOptions"
               option-label="label"
               option-value="value"
-              use-input
-              fill-input
-              hide-selected
-              input-debounce="0"
               :loading="customerStore.loading"
               :disable="isSaving"
               clearable
-              @filter="handleCustomerFilter"
-              @popup-show="traceCustomerPopup('SHOW')"
-              @popup-hide="traceCustomerPopup('HIDE')"
-              @focus="traceCustomerPopup('FOCUS')"
-              @blur="traceCustomerPopup('BLUR')"
             />
             <q-input
               v-model.number="productForm.price"
@@ -252,7 +243,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { Notify } from 'quasar';
 import { useRouter } from 'vue-router';
 import { useInventoryStore } from '@/stores/inventory';
@@ -282,42 +273,8 @@ const productForm = reactive({
   description: '',
   initialStock: 0,
 });
-const customerSelection = ref<number | string | null>(null);
-const customerSearch = ref('');
-const traceCustomerSelectionSet = (newValue: number | string | null, source: string) => {
-  console.log(`[CUSTOMER TRACE] ${source}`);
-  console.log('[CUSTOMER TRACE] BEFORE:', customerSelection.value);
-  console.log('[CUSTOMER TRACE] SET TO:', newValue);
-  customerSelection.value = newValue;
-  console.log('[CUSTOMER TRACE] AFTER:', customerSelection.value);
-};
-watch(customerSelection, (newValue, oldValue) => {
-  console.log('[CUSTOMER TRACE] WATCH:', { oldValue, newValue });
-});
-const handleCustomerFilter = (value: string) => {
-  console.log('[CUSTOMER TRACE] FILTER BEFORE:', {
-    customerSearch: customerSearch.value,
-    customerSelection: customerSelection.value,
-  });
-  customerSearch.value = value;
-  console.log('[CUSTOMER TRACE] FILTER AFTER:', {
-    customerSearch: customerSearch.value,
-    customerSelection: customerSelection.value,
-  });
-};
-const traceCustomerPopup = (event: string) => {
-  console.log(`[CUSTOMER TRACE] QSELECT ${event}:`, {
-    customerSelection: customerSelection.value,
-    customerSearch: customerSearch.value,
-  });
-};
-const customerOptions = computed(() => {
-  const query = customerSearch.value.trim().toLowerCase();
-  const options: Array<{ label: string; value: number | string }> = customerStore.options.filter(
-    (option) => option.label.toLowerCase().includes(query),
-  );
-  return options;
-});
+const customerSelection = ref<number | null>(null);
+const customerOptions = computed(() => customerStore.options);
 const deleteDialogOpen = ref(false);
 const deleteStep = ref<1 | 2>(1);
 const deleteStepTwoOpen = computed({
@@ -343,10 +300,6 @@ const requiredRule = (value: string) => Boolean(value?.trim()) || 'This field is
 const nonNegativeRule = (value: number) =>
   (Number.isFinite(value) && value >= 0) || 'Value cannot be negative';
 const resetForm = () => {
-  console.log('[CUSTOMER TRACE] resetForm BEFORE:', {
-    customerSelection: customerSelection.value,
-    productFormCustomerId: productForm.customerId,
-  });
   Object.assign(productForm, {
     sku: '',
     name: '',
@@ -359,29 +312,21 @@ const resetForm = () => {
     description: '',
     initialStock: 0,
   });
-  console.log('[CUSTOMER TRACE] resetForm AFTER:', {
-    customerSelection: customerSelection.value,
-    productFormCustomerId: productForm.customerId,
-  });
+  customerSelection.value = null;
 };
 const uniqueCodeRule = (value: string) =>
   !store.products.some(
     (product) => product.id !== editingProductId.value && product.sku.trim() === value.trim(),
   ) || 'Product code must be unique';
 const openCreateDialog = async () => {
-  console.log('[CUSTOMER TRACE] openCreateDialog BEFORE:', customerSelection.value);
   editingProductId.value = null;
   resetForm();
-  traceCustomerSelectionSet(null, 'openCreateDialog reset');
-  customerSearch.value = '';
   await customerStore.load();
   dialogOpen.value = true;
-  console.log('[CUSTOMER TRACE] openCreateDialog AFTER:', customerSelection.value);
 };
 const openEditDialog = async (productId: number) => {
   const product = store.products.find((item) => item.id === productId);
   if (!product) return;
-  console.log('[CUSTOMER TRACE] openEditDialog BEFORE:', customerSelection.value);
   editingProductId.value = productId;
   Object.assign(productForm, {
     sku: product.sku,
@@ -395,9 +340,8 @@ const openEditDialog = async (productId: number) => {
     description: product.description,
     initialStock: product.initialStock,
   });
-  traceCustomerSelectionSet(product.customerId, 'openEditDialog load product customer');
   await customerStore.load();
-  customerSearch.value = customerStore.getName(product.customerId);
+  customerSelection.value = product.customerId;
   dialogOpen.value = true;
 };
 const normalizeCustomerId = (value: number | string | null): number | null => {

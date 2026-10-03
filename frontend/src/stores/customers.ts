@@ -39,7 +39,7 @@ export const useCustomerStore = defineStore('customers', () => {
 
   const options = computed(() =>
     customers.value.map((customer) => ({
-      label: customer.customerCode ? `${customer.customerCode} — ${customer.name}` : customer.name,
+      label: `${customer.customerCode} — ${customer.name}`,
       value: customer.id,
     })),
   );
