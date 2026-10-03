@@ -93,6 +93,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useInventoryStore } from '@/stores/inventory';
 import StockSummaryCard from '@/components/StockSummaryCard.vue';
+import { isTransactionVisibleToday } from '@/utils/transaction-display';
 const store = useInventoryStore();
 const currentTime = ref(new Date());
 let clockTimer: ReturnType<typeof setInterval> | undefined;
@@ -122,11 +123,14 @@ const todayLabel = computed(() =>
     .toUpperCase(),
 );
 const recent = computed(() =>
-  store.transactions.slice(0, 5).map((t) => ({
+  store.transactions
+    .filter((t) => isTransactionVisibleToday(t.createdAt, currentTime.value))
+    .slice(0, 5)
+    .map((t) => ({
     ...t,
     product: store.product(t.productId)?.name ?? 'Unknown',
     quantity: `${t.type === 'IN' ? '+' : '-'}${t.quantity}`,
-  })),
+    })),
 );
 const columns = [
   { name: 'product', label: 'Product', field: 'product', align: 'left' as const },

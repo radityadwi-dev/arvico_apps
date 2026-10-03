@@ -25,6 +25,24 @@
           :disable="isExporting"
           @click="openExportDialog"
         />
+        <q-btn
+          outline
+          color="primary"
+          icon="print"
+          label="Print Stock Card"
+          no-caps
+          :disable="isStockCardBusy || !stockCardProductOptions.length"
+          @click="openStockCardDialog('print')"
+        />
+        <q-btn
+          outline
+          color="primary"
+          icon="download"
+          label="Export Stock Card"
+          no-caps
+          :disable="isStockCardBusy || !stockCardProductOptions.length"
+          @click="openStockCardDialog('export')"
+        />
       </div>
     </div>
     <div class="content-grid">
@@ -203,6 +221,48 @@
         </q-form>
       </q-card>
     </q-dialog>
+    <q-dialog v-model="stockCardDialogOpen" persistent>
+      <q-card style="width: 560px; max-width: 95vw">
+        <q-card-section>
+          <div class="text-h6">
+            {{ stockCardAction === 'print' ? 'Print Stock Card' : 'Export Stock Card' }}
+          </div>
+          <div class="muted">Pilih Product untuk membuat Stock Card.</div>
+        </q-card-section>
+        <q-form @submit.prevent="runStockCardAction">
+          <q-card-section>
+            <q-select
+              v-model="stockCardProductId"
+              outlined
+              emit-value
+              map-options
+              label="Product *"
+              :options="stockCardProductOptions"
+              :disable="isStockCardBusy"
+              :rules="[(value: number | null) => value !== null || 'Product wajib dipilih']"
+            />
+          </q-card-section>
+          <q-card-actions align="right" class="q-pa-md">
+            <q-btn
+              flat
+              label="Cancel"
+              no-caps
+              :disable="isStockCardBusy"
+              @click="stockCardDialogOpen = false"
+            />
+            <q-btn
+              unelevated
+              color="primary"
+              :icon="stockCardAction === 'print' ? 'print' : 'download'"
+              :label="stockCardAction === 'print' ? 'Print' : 'Export'"
+              type="submit"
+              no-caps
+              :loading="isStockCardBusy"
+            />
+          </q-card-actions>
+        </q-form>
+      </q-card>
+    </q-dialog>
   </q-page>
 </template>
 
@@ -233,6 +293,19 @@ const printDialogOpen = ref(false);
 const printTitle = ref('Stock Finish Good Report');
 const printSelectedCustomers = ref<string[]>([]);
 const printSelectedModels = ref<number[]>([]);
+type StockCardAction = 'print' | 'export';
+type StockCardRow = {
+  date: string;
+  noSj: string;
+  incoming: number | null;
+  outgoing: number | null;
+  balance: number;
+  description: string;
+};
+const stockCardDialogOpen = ref(false);
+const stockCardProductId = ref<number | null>(null);
+const stockCardAction = ref<StockCardAction>('print');
+const isStockCardBusy = ref(false);
 
 const categoryRows = computed(() =>
   [...new Set<string>(store.productRows.map((product) => product.category))].map((name) => ({
@@ -264,6 +337,60 @@ const customerOptions = computed(() =>
     .sort()
     .map((customer) => ({ label: customer, value: customer })),
 );
+
+const stockCardProductOptions = computed(() =>
+  store.productRows.map((product) => ({
+    label: `${product.name}${product.spec ? ` — ${product.spec}` : ''}`,
+    value: product.id,
+  })),
+);
+const stockCardProduct = computed(() =>
+  store.productRows.find((product) => product.id === stockCardProductId.value),
+);
+const formatStockCardDate = (value: string) =>
+  new Date(value).toLocaleDateString('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+const formatStockCardNumber = (value: number) =>
+  value.toLocaleString('id-ID', { maximumFractionDigits: 3 });
+const stockCardRows = computed<StockCardRow[]>(() => {
+  const product = stockCardProduct.value;
+  if (!product) return [];
+
+  let balance = product.initialStock;
+  const rows: StockCardRow[] = [];
+  if (product.initialStock > 0) {
+    rows.push({
+      date: '-',
+      noSj: 'STOCK AWAL',
+      incoming: product.initialStock,
+      outgoing: null,
+      balance,
+      description: '',
+    });
+  }
+
+  const transactions = store.transactions
+    .filter((transaction) => transaction.productId === product.id)
+    .slice()
+    .sort((a, b) => Date.parse(a.date) - Date.parse(b.date) || a.id - b.id);
+  for (const transaction of transactions) {
+    const isIncoming = transaction.type === 'IN';
+    balance += isIncoming ? transaction.quantity : -transaction.quantity;
+    rows.push({
+      date: formatStockCardDate(transaction.date),
+      noSj: isIncoming ? transaction.note ?? '' : transaction.doNumber ?? '',
+      incoming: isIncoming ? transaction.quantity : null,
+      outgoing: isIncoming ? null : transaction.quantity,
+      balance,
+      description: '',
+    });
+  }
+  return rows;
+});
 
 const modelOptions = computed(() => {
   const customerFilteredProducts = selectedCustomers.value.length
@@ -450,6 +577,150 @@ function openPrintDialog() {
   printSelectedCustomers.value = [];
   printSelectedModels.value = [];
   printDialogOpen.value = true;
+}
+
+function openStockCardDialog(action: StockCardAction) {
+  stockCardAction.value = action;
+  stockCardProductId.value = store.productRows[0]?.id ?? null;
+  stockCardDialogOpen.value = true;
+}
+
+function stockCardExportData(product: (typeof store.productRows)[number]) {
+  const headers = ['No', 'Tanggal', 'No SJ', 'Masuk', 'Keluar', 'Sisa', 'Keterangan'];
+  const rows = stockCardRows.value.map((row, index) => [
+    index + 1,
+    row.date,
+    row.noSj,
+    row.incoming === null ? '' : formatStockCardNumber(row.incoming),
+    row.outgoing === null ? '' : formatStockCardNumber(row.outgoing),
+    formatStockCardNumber(row.balance),
+    row.description,
+  ]);
+  return [
+    ['Kode Barang', product.name],
+    ['Spec Barang', product.spec],
+    ['Customer', customerName(product).trim()],
+    [],
+    headers,
+    ...rows,
+  ];
+}
+
+function exportStockCard() {
+  const product = stockCardProduct.value;
+  if (!product) return;
+
+  const worksheetData = stockCardExportData(product);
+  const worksheet = XLSX.utils.aoa_to_sheet(worksheetData);
+  worksheet['!cols'] = [
+    { wch: 8 },
+    { wch: 14 },
+    { wch: 24 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 20 },
+  ];
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'Stock Card');
+  const safeProductName = product.name
+    .replaceAll('\\', '')
+    .replaceAll('/', '')
+    .replaceAll('?', '')
+    .replaceAll('*', '')
+    .replaceAll('[', '')
+    .replaceAll(']', '')
+    .replaceAll(':', '')
+    .slice(0, 40) || 'product';
+  const now = new Date();
+  const filename = `stock-card-${safeProductName}-${now.toISOString().slice(0, 10)}.xlsx`;
+  XLSX.writeFile(workbook, filename);
+  Notify.create({
+    type: 'positive',
+    message: `Stock Card berhasil diunduh (${filename}).`,
+    icon: 'download_done',
+  });
+}
+
+function printStockCard() {
+  const product = stockCardProduct.value;
+  if (!product) return;
+
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) {
+    Notify.create({
+      type: 'negative',
+      message: 'Tidak dapat membuka jendela print. Mohon izinkan pop-up browser.',
+      icon: 'error',
+    });
+    return;
+  }
+
+  const tableRows = stockCardRows.value
+    .map(
+      (row, index) => `<tr>
+        <td>${index + 1}</td>
+        <td>${escapeHtml(row.date)}</td>
+        <td>${escapeHtml(row.noSj)}</td>
+        <td class="num">${row.incoming === null ? '' : formatStockCardNumber(row.incoming)}</td>
+        <td class="num">${row.outgoing === null ? '' : formatStockCardNumber(row.outgoing)}</td>
+        <td class="num">${formatStockCardNumber(row.balance)}</td>
+        <td>${escapeHtml(row.description)}</td>
+      </tr>`,
+    )
+    .join('');
+  const html = `<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Stock Card - ${escapeHtml(product.name)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 14mm; }
+    body { font-family: Arial, sans-serif; color: #17212b; margin: 0; font-size: 11px; }
+    h1 { text-align: center; font-size: 18px; margin: 0 0 16px; }
+    .meta { width: 100%; margin-bottom: 16px; }
+    .meta td { padding: 3px 0; vertical-align: top; }
+    .meta td:first-child { width: 120px; font-weight: 700; }
+    table.card { border-collapse: collapse; width: 100%; }
+    .card th, .card td { border: 1px solid #333; padding: 6px 7px; }
+    .card th { background: #e9edf2; text-align: center; }
+    .card td.num { text-align: right; }
+    .card td:first-child { text-align: center; width: 34px; }
+    tr { page-break-inside: avoid; }
+  </style>
+</head>
+<body>
+  <h1>STOCK CARD</h1>
+  <table class="meta">
+    <tr><td>Kode Barang</td><td>: ${escapeHtml(product.name)}</td></tr>
+    <tr><td>Spec Barang</td><td>: ${escapeHtml(product.spec || '-')}</td></tr>
+    <tr><td>Customer</td><td>: ${escapeHtml(customerName(product).trim() || '-')}</td></tr>
+  </table>
+  <table class="card">
+    <thead><tr><th>No</th><th>Tanggal</th><th>No SJ</th><th>Masuk</th><th>Keluar</th><th>Sisa</th><th>Keterangan</th></tr></thead>
+    <tbody>${tableRows || '<tr><td colspan="7" style="text-align:center">Tidak ada transaksi</td></tr>'}</tbody>
+  </table>
+</body>
+</html>`;
+  printWindow.document.write(html);
+  printWindow.document.close();
+  printWindow.focus();
+  window.setTimeout(() => {
+    printWindow.print();
+    printWindow.close();
+  }, 300);
+}
+
+function runStockCardAction() {
+  if (!stockCardProduct.value || isStockCardBusy.value) return;
+  isStockCardBusy.value = true;
+  try {
+    if (stockCardAction.value === 'print') printStockCard();
+    else exportStockCard();
+    stockCardDialogOpen.value = false;
+  } finally {
+    isStockCardBusy.value = false;
+  }
 }
 
 function escapeHtml(value: string): string {

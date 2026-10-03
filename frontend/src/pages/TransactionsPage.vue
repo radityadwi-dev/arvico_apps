@@ -102,17 +102,26 @@
   >
 </template>
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { Notify } from 'quasar';
 import { useRoute } from 'vue-router';
 import { useInventoryStore } from '@/stores/inventory';
 import type { Transaction } from '@/types/domain';
+import { isTransactionVisibleToday } from '@/utils/transaction-display';
 const store = useInventoryStore();
 const deleteDialogOpen = ref(false);
 const deleteTarget = ref<Transaction | null>(null);
 const isDeleting = ref(false);
+const currentTime = ref(new Date());
+let clockTimer: ReturnType<typeof setInterval> | undefined;
 onMounted(() => {
   void store.load();
+  clockTimer = setInterval(() => {
+    currentTime.value = new Date();
+  }, 60_000);
+});
+onUnmounted(() => {
+  if (clockTimer) clearInterval(clockTimer);
 });
 const route = useRoute();
 const productId = computed(() => {
@@ -125,7 +134,11 @@ const productContext = computed(() =>
 );
 const rows = computed(() =>
   store.transactions
-    .filter((t) => productId.value === null || t.productId === productId.value)
+    .filter(
+      (t) =>
+        isTransactionVisibleToday(t.createdAt, currentTime.value) &&
+        (productId.value === null || t.productId === productId.value),
+    )
     .map((t) => ({ ...t, product: store.product(t.productId)?.name ?? 'Unknown' })),
 );
 const recordTransactionTarget = computed(() =>
