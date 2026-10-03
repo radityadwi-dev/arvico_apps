@@ -1,10 +1,11 @@
 import type { Customer, ListResult } from '../types/domain'
 import type { Queryable } from './database.types'
 
-type CustomerRow = { id: string; name: string; code: string | null; created_at: Date; updated_at: Date }
-const selectCustomer = 'id, name, code, created_at, updated_at'
+type CustomerRow = { id: string; customer_code: string | null; name: string; code: string | null; created_at: Date; updated_at: Date }
+const selectCustomer = 'id, customer_code, name, code, created_at, updated_at'
 const map = (row: CustomerRow): Customer => ({
   id: Number(row.id),
+  customerCode: row.customer_code,
   name: row.name,
   code: row.code,
   createdAt: row.created_at.toISOString(),

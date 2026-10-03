@@ -67,21 +67,50 @@
                 name: 'edit-transaction',
                 params: { id: props.row.id },
                 query: productContext ? { productId: productContext.id } : undefined,
-              }" /></q-td></template
+              }" />
+            <q-btn
+              flat
+              dense
+              color="negative"
+              icon="delete"
+              aria-label="Delete transaction"
+              @click="openDeleteDialog(props.row)" /></q-td></template
         ><template #no-data
           ><div class="empty-state full-width text-center q-pa-xl">
             {{ productContext ? 'Belum ada transaksi untuk produk ini.' : 'Belum ada transaksi.' }}
           </div></template
         ></q-table
-      ></q-card
+    ></q-card
+    ><q-dialog v-model="deleteDialogOpen" persistent
+      ><q-card style="width: 440px; max-width: 95vw"
+        ><q-card-section
+          ><div class="text-h6">Delete transaction?</div>
+          <p class="q-mb-none">
+            This will reverse its stock movement. The Product and Production Order will not be deleted.
+          </p></q-card-section
+        ><q-card-actions align="right"
+          ><q-btn flat label="Cancel" no-caps @click="closeDeleteDialog" />
+          <q-btn
+            unelevated
+            color="negative"
+            label="Delete transaction"
+            no-caps
+            :loading="isDeleting"
+            @click="deleteTransaction" /></q-card-actions
+      ></q-card></q-dialog
     ></q-page
   >
 </template>
 <script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, ref } from 'vue';
+import { Notify } from 'quasar';
 import { useRoute } from 'vue-router';
 import { useInventoryStore } from '@/stores/inventory';
+import type { Transaction } from '@/types/domain';
 const store = useInventoryStore();
+const deleteDialogOpen = ref(false);
+const deleteTarget = ref<Transaction | null>(null);
+const isDeleting = ref(false);
 onMounted(() => {
   void store.load();
 });
@@ -114,4 +143,31 @@ const columns = [
   { name: 'note', label: 'Note', field: 'note', align: 'left' as const },
   { name: 'actions', label: '', field: 'id', align: 'right' as const },
 ];
+const openDeleteDialog = (transaction: Transaction) => {
+  deleteTarget.value = transaction;
+  deleteDialogOpen.value = true;
+};
+const closeDeleteDialog = () => {
+  if (isDeleting.value) return;
+  deleteDialogOpen.value = false;
+  deleteTarget.value = null;
+};
+const deleteTransaction = async () => {
+  if (!deleteTarget.value || isDeleting.value) return;
+  isDeleting.value = true;
+  try {
+    await store.deleteTransaction(deleteTarget.value.id);
+    Notify.create({ type: 'positive', message: 'Transaction deleted successfully', icon: 'check_circle' });
+    deleteDialogOpen.value = false;
+    deleteTarget.value = null;
+  } catch (error) {
+    Notify.create({
+      type: 'negative',
+      message: error instanceof Error ? error.message : 'Transaction gagal dihapus.',
+      icon: 'error',
+    });
+  } finally {
+    isDeleting.value = false;
+  }
+};
 </script>

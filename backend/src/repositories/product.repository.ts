@@ -15,7 +15,7 @@ type ProductRow = {
   created_at: Date
   updated_at: Date
 }
-const selectProduct = `p.id, p.sku, p.name, p.spec, p.description, p.customer_id, p.initial_stock, ps.current_stock, p.unit, p.created_at, p.updated_at FROM products p JOIN product_stock ps ON ps.product_id = p.id`
+const selectProduct = `p.id, p.sku, p.name, p.spec, p.description, p.customer_id, p.initial_stock, ps.current_stock, p.unit, p.created_at, p.updated_at FROM products p LEFT JOIN product_stock ps ON ps.product_id = p.id`
 const map = (row: ProductRow): Product => ({
   id: Number(row.id),
   sku: row.sku,
@@ -49,20 +49,19 @@ export class ProductRepository {
     initialStock: number
     unit: string
   }): Promise<Product> {
-    const inserted = await this.database.query<{ id: string }>(
-      'INSERT INTO products (sku, name, spec, description, customer_id, initial_stock, unit) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
+    const result = await this.database.query<ProductRow>(
+      `WITH inserted AS (
+        INSERT INTO products (sku, name, spec, description, customer_id, initial_stock, unit)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        RETURNING id, sku, name, spec, description, customer_id, initial_stock, unit, created_at, updated_at
+      )
+      SELECT id, sku, name, spec, description, customer_id, initial_stock,
+        initial_stock AS current_stock, unit, created_at, updated_at
+      FROM inserted`,
       [input.sku, input.name, input.spec, input.description, input.customerId ?? null, input.initialStock, input.unit],
     )
-    const insertedProductId = inserted.rows[0]?.id
-    if (!insertedProductId)
-      throw new AppError(500, 'PRODUCT_CREATE_FAILED', 'Product was inserted but no ID was returned')
-
-    const result = await this.database.query<ProductRow>(
-      `SELECT ${selectProduct} WHERE p.id = $1`,
-      [insertedProductId],
-    )
     const row = result.rows[0]
-    if (!row) throw new AppError(500, 'PRODUCT_CREATE_FAILED', 'Product was inserted but could not be read back')
+    if (!row) throw new AppError(500, 'PRODUCT_CREATE_FAILED', 'Product was inserted but no row was returned')
     return map(row)
   }
   async update(

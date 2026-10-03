@@ -46,6 +46,28 @@ export class TransactionService {
       return (await repository.update(id, this.normalize(input)))!
     })
   }
+  async delete(id: number) {
+    return this.withTransaction(async (client) => {
+      const repository = new TransactionRepository(client)
+      const existing = await repository.findById(id)
+      if (!existing) throw new AppError(404, 'TRANSACTION_NOT_FOUND', 'Transaction was not found')
+
+      const products = new ProductRepository(client)
+      const currentStock = await products.lockAndGetStock(existing.productId)
+      if (currentStock === null) throw new AppError(400, 'INVALID_PRODUCT', 'Product was not found')
+      const resultingStock = currentStock - signedQuantity(existing.type, existing.quantity)
+      if (resultingStock < 0)
+        throw new AppError(
+          409,
+          'TRANSACTION_DELETE_WOULD_NEGATIVE_STOCK',
+          'Transaction cannot be deleted because it would make stock negative',
+        )
+
+      const deleted = await repository.delete(id)
+      if (!deleted) throw new AppError(404, 'TRANSACTION_NOT_FOUND', 'Transaction was not found')
+      return deleted
+    })
+  }
   private async withTransaction<T>(operation: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await this.database.connect()
     try {

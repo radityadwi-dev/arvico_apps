@@ -5,14 +5,14 @@ import type { Product, Transaction } from '@/types/domain';
 
 type ProductResponse = Omit<
   Product,
-  'category' | 'minStock' | 'price' | 'description' | 'stock'
+  'category' | 'minStock' | 'price' | 'stock'
 > & { currentStock: number };
 const mapProduct = (value: ProductResponse): Product => ({
   ...value,
   category: '',
   minStock: 0,
   price: 0,
-  description: '',
+  description: value.description,
   stock: value.currentStock,
 });
 
@@ -23,8 +23,8 @@ export const useInventoryStore = defineStore('inventory', () => {
   const error = ref<string | null>(null);
   let productsLoaded = false;
   let transactionsLoaded = false;
-  async function loadProducts() {
-    if (productsLoaded) return;
+  async function loadProducts(force = false) {
+    if (productsLoaded && !force) return;
     loading.value = true;
     try {
       products.value = (await api.get<ProductResponse[]>('/api/products')).map(mapProduct);
@@ -33,8 +33,8 @@ export const useInventoryStore = defineStore('inventory', () => {
       loading.value = false;
     }
   }
-  async function loadTransactions() {
-    if (transactionsLoaded) return;
+  async function loadTransactions(force = false) {
+    if (transactionsLoaded && !force) return;
     transactions.value = await api.get<Transaction[]>('/api/transactions');
     transactionsLoaded = true;
   }
@@ -73,12 +73,14 @@ export const useInventoryStore = defineStore('inventory', () => {
   async function addProduct(
     input: Pick<Product, 'sku' | 'name' | 'spec' | 'unit' | 'initialStock'> & {
       customerId?: number | null;
+      description: string;
     },
   ) {
     const payload = {
       sku: input.sku,
       name: input.name,
       spec: input.spec,
+      description: input.description,
       customerId: input.customerId ?? null,
       initialStock: input.initialStock,
       unit: input.unit,
@@ -92,12 +94,14 @@ export const useInventoryStore = defineStore('inventory', () => {
     id: number,
     input: Pick<Product, 'sku' | 'name' | 'spec' | 'unit' | 'initialStock'> & {
       customerId?: number | null;
+      description: string;
     },
   ) {
     const updated = await api.put<ProductResponse>(`/api/products/${id}`, {
       sku: input.sku,
       name: input.name,
       spec: input.spec,
+      description: input.description,
       customerId: input.customerId ?? null,
       initialStock: input.initialStock,
       unit: input.unit,
@@ -148,6 +152,11 @@ export const useInventoryStore = defineStore('inventory', () => {
     await load();
     return updated;
   }
+  async function deleteTransaction(id: number) {
+    await api.delete(`/api/transactions/${id}`);
+    transactions.value = transactions.value.filter((transaction) => transaction.id !== id);
+    await loadProducts(true);
+  }
   async function deleteProduct(id: number) {
     await api.delete(`/api/products/${id}`);
     products.value = products.value.filter((product) => product.id !== id);
@@ -173,6 +182,7 @@ export const useInventoryStore = defineStore('inventory', () => {
     deleteProduct,
     addTransaction,
     updateTransaction,
+    deleteTransaction,
     product,
   };
 });

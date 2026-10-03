@@ -38,7 +38,10 @@ export const useCustomerStore = defineStore('customers', () => {
   }
 
   const options = computed(() =>
-    customers.value.map((customer) => ({ label: customer.name, value: customer.id })),
+    customers.value.map((customer) => ({
+      label: customer.customerCode ? `${customer.customerCode} — ${customer.name}` : customer.name,
+      value: customer.id,
+    })),
   );
   const getName = (id: number | null | undefined) =>
     customers.value.find((customer) => customer.id === id)?.name ?? '';

@@ -30,5 +30,6 @@ export function apiRoutes(database: DatabasePool) {
   router.get('/transactions/:id', transactions.get)
   router.post('/transactions', transactions.create)
   router.put('/transactions/:id', transactions.update)
+  router.delete('/transactions/:id', transactions.delete)
   return router
 }

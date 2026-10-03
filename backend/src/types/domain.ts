@@ -2,6 +2,7 @@ export type TransactionType = 'IN' | 'OUT'
 
 export interface Customer {
   id: number
+  customerCode: string | null
   name: string
   code: string | null
   createdAt: string

@@ -12,7 +12,14 @@ const schema = `arvico_api_test_${process.pid}`
 
 async function migrate(pool: Pool) {
   const migrationDirectory = path.resolve(__dirname, '../migrations')
-  for (const file of ['001_initial.sql', '002_customer_name_unique.sql', '003_product_spec.sql', '004_product_description.sql']) {
+  for (const file of [
+    '001_initial.sql',
+    '002_customer_name_unique.sql',
+    '003_product_spec.sql',
+    '004_product_description.sql',
+    '005_reset_customer_master.sql',
+    '006_customer_code.sql',
+  ]) {
     const source = await fs.readFile(path.join(migrationDirectory, file), 'utf8')
     await pool.query(source.split('\n-- migrate:down\n')[0])
   }
@@ -185,6 +192,18 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
     const deletable = await request(server, 'POST', '/api/products', {
       sku: 'DELETE-ME', name: 'Delete me', initialStock: 0, unit: 'PCS',
     })
+    const testMovement = await request(server, 'POST', '/api/transactions', {
+      productId: deletable.body.data.id,
+      type: 'IN',
+      quantity: 2,
+      date: '2026-09-27',
+      note: 'Test movement',
+    })
+    assert.equal(testMovement.status, 201)
+    const deletedMovement = await request(server, 'DELETE', `/api/transactions/${testMovement.body.data.id}`)
+    assert.equal(deletedMovement.status, 204)
+    const missingMovement = await request(server, 'DELETE', `/api/transactions/${testMovement.body.data.id}`)
+    assert.equal(missingMovement.status, 404)
     const deleted = await request(server, 'DELETE', `/api/products/${deletable.body.data.id}`)
     assert.equal(deleted.status, 204)
   } finally {

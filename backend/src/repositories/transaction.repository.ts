@@ -65,4 +65,8 @@ export class TransactionRepository {
     )
     return result.rows[0] ? map(result.rows[0]) : null
   }
+  async delete(id: number): Promise<StockTransaction | null> {
+    const result = await this.database.query<Row>(`DELETE FROM transactions WHERE id = $1 RETURNING ${select}`, [id])
+    return result.rows[0] ? map(result.rows[0]) : null
+  }
 }

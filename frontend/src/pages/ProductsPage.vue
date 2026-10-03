@@ -164,11 +164,10 @@
               fill-input
               hide-selected
               input-debounce="0"
-              :loading="customerStore.loading || creatingCustomer"
-              :disable="isSaving || creatingCustomer"
+              :loading="customerStore.loading"
+              :disable="isSaving"
               clearable
               @filter="handleCustomerFilter"
-              @update:model-value="handleCustomerSelection"
               @popup-show="traceCustomerPopup('SHOW')"
               @popup-hide="traceCustomerPopup('HIDE')"
               @focus="traceCustomerPopup('FOCUS')"
@@ -285,8 +284,6 @@ const productForm = reactive({
 });
 const customerSelection = ref<number | string | null>(null);
 const customerSearch = ref('');
-const creatingCustomer = ref(false);
-const createCustomerValue = '__create_customer__';
 const traceCustomerSelectionSet = (newValue: number | string | null, source: string) => {
   console.log(`[CUSTOMER TRACE] ${source}`);
   console.log('[CUSTOMER TRACE] BEFORE:', customerSelection.value);
@@ -319,11 +316,6 @@ const customerOptions = computed(() => {
   const options: Array<{ label: string; value: number | string }> = customerStore.options.filter(
     (option) => option.label.toLowerCase().includes(query),
   );
-  if (query && !customerStore.customers.some((customer) => customer.name.toLowerCase() === query))
-    options.push({
-      label: `+ Tambah "${customerSearch.value.trim()}"`,
-      value: createCustomerValue,
-    });
   return options;
 });
 const deleteDialogOpen = ref(false);
@@ -407,28 +399,6 @@ const openEditDialog = async (productId: number) => {
   await customerStore.load();
   customerSearch.value = customerStore.getName(product.customerId);
   dialogOpen.value = true;
-};
-const handleCustomerSelection = async (value: number | string | null) => {
-  console.log('[CUSTOMER TRACE] QSELECT UPDATE:', value);
-  console.log('[CUSTOMER TRACE] QSELECT VALUE TYPEOF:', typeof value);
-  console.log('[CUSTOMER TRACE] customerSelection AFTER QSELECT:', customerSelection.value);
-  if (value !== createCustomerValue) return;
-  const name = customerSearch.value.trim();
-  creatingCustomer.value = true;
-  try {
-    const customer = await customerStore.createOrGet(name);
-    traceCustomerSelectionSet(customer.id, 'handleCustomerSelection create customer');
-    productForm.customerId = customer.id;
-    customerSearch.value = customer.name;
-  } catch (error) {
-    Notify.create({
-      type: 'negative',
-      message: error instanceof Error ? error.message : 'Customer gagal dibuat.',
-      icon: 'error',
-    });
-  } finally {
-    creatingCustomer.value = false;
-  }
 };
 const normalizeCustomerId = (value: number | string | null): number | null => {
   const parsed = typeof value === 'number' ? value : Number(value);
