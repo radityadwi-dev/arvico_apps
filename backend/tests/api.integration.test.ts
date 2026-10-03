@@ -12,7 +12,7 @@ const schema = `arvico_api_test_${process.pid}`
 
 async function migrate(pool: Pool) {
   const migrationDirectory = path.resolve(__dirname, '../migrations')
-  for (const file of ['001_initial.sql', '002_customer_name_unique.sql', '003_product_spec.sql']) {
+  for (const file of ['001_initial.sql', '002_customer_name_unique.sql', '003_product_spec.sql', '004_product_description.sql']) {
     const source = await fs.readFile(path.join(migrationDirectory, file), 'utf8')
     await pool.query(source.split('\n-- migrate:down\n')[0])
   }
@@ -74,19 +74,22 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
       sku: 'PART-1',
       name: 'Model 1',
       spec: 'MODEL-SPEC-1',
+      description: 'Test description',
       customerId: customer.body.data.id,
       initialStock: 10,
       unit: 'PCS',
     })
     assert.equal(product.status, 201)
     assert.equal(product.body.data.spec, 'MODEL-SPEC-1')
+    assert.equal(product.body.data.description, 'Test description')
     assert.equal(product.body.data.customerId, customer.body.data.id)
     assert.equal('customer' in product.body.data, false)
     const reassigned = await request(server, 'PUT', `/api/products/${product.body.data.id}`, {
-      sku: 'PART-1', name: 'Model 1', spec: 'MODEL-SPEC-1', customerId: newCustomer.body.data.id, initialStock: 10, unit: 'PCS',
+      sku: 'PART-1', name: 'Model 1', spec: 'MODEL-SPEC-1', description: 'Updated description', customerId: newCustomer.body.data.id, initialStock: 10, unit: 'PCS',
     })
     assert.equal(reassigned.status, 200)
     assert.equal(reassigned.body.data.customerId, newCustomer.body.data.id)
+    assert.equal(reassigned.body.data.description, 'Updated description')
     assert.equal('customer' in reassigned.body.data, false)
     const invalidCustomerProduct = await request(server, 'POST', '/api/products', {
       sku: 'INVALID-CUSTOMER', name: 'Invalid customer', customerId: 999999, initialStock: 0, unit: 'PCS',

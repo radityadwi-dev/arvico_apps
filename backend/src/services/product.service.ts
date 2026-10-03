@@ -2,7 +2,7 @@
 import { CustomerRepository } from '../repositories/customer.repository'
 import { ProductRepository } from '../repositories/product.repository'
 import type { Pool } from 'pg'
-export type ProductInput = { sku: string; name: string; spec: string; customerId?: number | null; initialStock: number; unit: string }
+export type ProductInput = { sku: string; name: string; spec: string; description: string; customerId?: number | null; initialStock: number; unit: string }
 export class ProductService {
   constructor(
     private readonly database: Pick<Pool, 'connect'>,

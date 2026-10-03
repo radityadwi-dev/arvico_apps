@@ -13,6 +13,7 @@ export interface Product {
   sku: string
   name: string
   spec: string
+  description: string
   customerId: number | null
   initialStock: number
   currentStock: number

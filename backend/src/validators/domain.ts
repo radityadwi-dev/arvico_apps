@@ -10,6 +10,7 @@ export const productSchema = z.object({
   sku: z.string().trim().min(1),
   name: z.string().trim().min(1).max(255),
   spec: z.string().trim().max(255).default(''),
+  description: z.string().trim().max(2000).default(''),
   customerId: optionalId,
   initialStock: nonNegative,
   unit: z.string().trim().min(1).max(50),
