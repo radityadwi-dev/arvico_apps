@@ -368,6 +368,8 @@ const submitProduct = async () => {
         message: 'Product added successfully',
         icon: 'check_circle',
       });
+       window.location.reload();
+       return;
     } else {
       const payload = {
         ...productForm,
