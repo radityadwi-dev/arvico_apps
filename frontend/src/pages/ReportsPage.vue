@@ -232,15 +232,35 @@
         <q-form @submit.prevent="runStockCardAction">
           <q-card-section>
             <q-select
-              v-model="stockCardProductId"
+              v-model="stockCardCustomerId"
               outlined
               emit-value
               map-options
-              label="Product *"
-              :options="stockCardProductOptions"
+              clearable
+              label="Customer"
+              hint="Kosongkan untuk menampilkan semua customer"
+              :options="stockCardCustomerOptions"
               :disable="isStockCardBusy"
-              :rules="[(value: number | null) => value !== null || 'Product wajib dipilih']"
             />
+            <q-select
+              v-model="stockCardProductIds"
+              outlined
+              multiple
+              use-chips
+              emit-value
+              map-options
+              label="Product"
+              hint="Pilih satu atau beberapa product"
+              :options="stockCardProductOptions"
+              :disable="isStockCardBusy || !stockCardProductOptions.length"
+            />
+            <q-checkbox v-model="stockCardSelectAll" label="Select All" :disable="isStockCardBusy || !stockCardProductOptions.length" />
+            <div class="text-caption q-mt-sm">
+              {{ stockCardSelectedProducts.length }} Stock Card dipilih
+            </div>
+            <div v-if="!stockCardProductOptions.length" class="text-caption text-negative q-mt-sm">
+              Tidak ada product untuk customer ini.
+            </div>
           </q-card-section>
           <q-card-actions align="right" class="q-pa-md">
             <q-btn
@@ -258,6 +278,7 @@
               type="submit"
               no-caps
               :loading="isStockCardBusy"
+              :disable="isStockCardBusy || !stockCardSelectedProducts.length"
             />
           </q-card-actions>
         </q-form>
@@ -303,7 +324,8 @@ type StockCardRow = {
   description: string;
 };
 const stockCardDialogOpen = ref(false);
-const stockCardProductId = ref<number | null>(null);
+const stockCardCustomerId = ref<number | null>(null);
+const stockCardProductIds = ref<number[]>([]);
 const stockCardAction = ref<StockCardAction>('print');
 const isStockCardBusy = ref(false);
 
@@ -338,15 +360,39 @@ const customerOptions = computed(() =>
     .map((customer) => ({ label: customer, value: customer })),
 );
 
-const stockCardProductOptions = computed(() =>
-  store.productRows.map((product) => ({
-    label: `${product.name}${product.spec ? ` — ${product.spec}` : ''}`,
-    value: product.id,
+const stockCardCustomerOptions = computed(() =>
+  customerStore.customers.map((customer) => ({
+    label: `${customer.customerCode} — ${customer.name}`,
+    value: customer.id,
   })),
 );
-const stockCardProduct = computed(() =>
-  store.productRows.find((product) => product.id === stockCardProductId.value),
+const stockCardProductOptions = computed(() =>
+  store.productRows
+    .filter(
+      (product) => stockCardCustomerId.value === null || product.customerId === stockCardCustomerId.value,
+    )
+    .map((product) => ({
+      label: `${product.name}${product.spec ? ` — ${product.spec}` : ''}`,
+      value: product.id,
+    })),
 );
+const stockCardSelectedProducts = computed(() =>
+  store.productRows.filter((product) => stockCardProductIds.value.includes(product.id)),
+);
+const stockCardSelectAll = computed({
+  get: () =>
+    stockCardProductOptions.value.length > 0 &&
+    stockCardProductOptions.value.every((option) => stockCardProductIds.value.includes(option.value)),
+  set: (selected: boolean) => {
+    stockCardProductIds.value = selected
+      ? stockCardProductOptions.value.map((option) => option.value)
+      : [];
+  },
+});
+watch(stockCardCustomerId, () => {
+  const validIds = new Set(stockCardProductOptions.value.map((option) => option.value));
+  stockCardProductIds.value = stockCardProductIds.value.filter((id) => validIds.has(id));
+});
 const formatStockCardDate = (value: string) =>
   new Date(value).toLocaleDateString('id-ID', {
     timeZone: 'Asia/Jakarta',
@@ -356,10 +402,7 @@ const formatStockCardDate = (value: string) =>
   });
 const formatStockCardNumber = (value: number) =>
   value.toLocaleString('id-ID', { maximumFractionDigits: 3 });
-const stockCardRows = computed<StockCardRow[]>(() => {
-  const product = stockCardProduct.value;
-  if (!product) return [];
-
+function stockCardRowsForProduct(product: (typeof store.productRows)[number]): StockCardRow[] {
   let balance = product.initialStock;
   const rows: StockCardRow[] = [];
   if (product.initialStock > 0) {
@@ -390,7 +433,7 @@ const stockCardRows = computed<StockCardRow[]>(() => {
     });
   }
   return rows;
-});
+}
 
 const modelOptions = computed(() => {
   const customerFilteredProducts = selectedCustomers.value.length
@@ -579,15 +622,17 @@ function openPrintDialog() {
   printDialogOpen.value = true;
 }
 
-function openStockCardDialog(action: StockCardAction) {
+async function openStockCardDialog(action: StockCardAction) {
+  await Promise.all([store.load(), customerStore.load()]);
   stockCardAction.value = action;
-  stockCardProductId.value = store.productRows[0]?.id ?? null;
+  stockCardCustomerId.value = null;
+  stockCardProductIds.value = [];
   stockCardDialogOpen.value = true;
 }
 
 function stockCardExportData(product: (typeof store.productRows)[number]) {
   const headers = ['No', 'Tanggal', 'No SJ', 'Masuk', 'Keluar', 'Sisa', 'Keterangan'];
-  const rows = stockCardRows.value.map((row, index) => [
+  const rows = stockCardRowsForProduct(product).map((row, index) => [
     index + 1,
     row.date,
     row.noSj,
@@ -607,33 +652,39 @@ function stockCardExportData(product: (typeof store.productRows)[number]) {
 }
 
 function exportStockCard() {
-  const product = stockCardProduct.value;
-  if (!product) return;
+  const products = stockCardSelectedProducts.value;
+  if (!products.length) return;
 
-  const worksheetData = stockCardExportData(product);
-  const worksheet = XLSX.utils.aoa_to_sheet(worksheetData);
-  worksheet['!cols'] = [
-    { wch: 8 },
-    { wch: 14 },
-    { wch: 24 },
-    { wch: 14 },
-    { wch: 14 },
-    { wch: 14 },
-    { wch: 20 },
-  ];
   const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'Stock Card');
-  const safeProductName = product.name
-    .replaceAll('\\', '')
-    .replaceAll('/', '')
-    .replaceAll('?', '')
-    .replaceAll('*', '')
-    .replaceAll('[', '')
-    .replaceAll(']', '')
-    .replaceAll(':', '')
-    .slice(0, 40) || 'product';
+  const usedSheetNames = new Set<string>();
+  for (const [index, product] of products.entries()) {
+    const worksheet = XLSX.utils.aoa_to_sheet(stockCardExportData(product));
+    worksheet['!cols'] = [
+      { wch: 8 },
+      { wch: 14 },
+      { wch: 24 },
+      { wch: 14 },
+      { wch: 14 },
+      { wch: 14 },
+      { wch: 20 },
+    ];
+    const baseName = product.name
+      .replaceAll('\\', '')
+      .replaceAll('/', '')
+      .replaceAll('?', '')
+      .replaceAll('*', '')
+      .replaceAll('[', '')
+      .replaceAll(']', '')
+      .replaceAll(':', '')
+      .slice(0, 25) || `Stock Card ${index + 1}`;
+    let sheetName = baseName;
+    let suffix = 2;
+    while (usedSheetNames.has(sheetName)) sheetName = `${baseName.slice(0, 28)}-${suffix++}`;
+    usedSheetNames.add(sheetName);
+    XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
+  }
   const now = new Date();
-  const filename = `stock-card-${safeProductName}-${now.toISOString().slice(0, 10)}.xlsx`;
+  const filename = `stock-cards-${now.toISOString().slice(0, 10)}.xlsx`;
   XLSX.writeFile(workbook, filename);
   Notify.create({
     type: 'positive',
@@ -643,8 +694,8 @@ function exportStockCard() {
 }
 
 function printStockCard() {
-  const product = stockCardProduct.value;
-  if (!product) return;
+  const products = stockCardSelectedProducts.value;
+  if (!products.length) return;
 
   const printWindow = window.open('', '_blank');
   if (!printWindow) {
@@ -656,7 +707,8 @@ function printStockCard() {
     return;
   }
 
-  const tableRows = stockCardRows.value
+  const renderStockCardPage = (product: (typeof store.productRows)[number]) => {
+    const tableRows = stockCardRowsForProduct(product)
     .map(
       (row, index) => `<tr>
         <td>${index + 1}</td>
@@ -669,19 +721,38 @@ function printStockCard() {
       </tr>`,
     )
     .join('');
+    return `<section class="stock-card-page">
+      <h1>STOCK CARD</h1>
+      <table class="meta">
+        <tr><td>Kode Barang</td><td>: ${escapeHtml(product.name)}</td></tr>
+        <tr><td>Spec Barang</td><td>: ${escapeHtml(product.spec || '-')}</td></tr>
+        <tr><td>Customer</td><td>: ${escapeHtml(customerName(product).trim() || '-')}</td></tr>
+      </table>
+      <table class="card">
+        <thead><tr><th>No</th><th>Tanggal</th><th>No SJ</th><th>Masuk</th><th>Keluar</th><th>Sisa</th><th>Keterangan</th></tr></thead>
+        <tbody>${tableRows || '<tr><td colspan="7" style="text-align:center">Tidak ada transaksi</td></tr>'}</tbody>
+      </table>
+    </section>`;
+  };
   const html = `<!doctype html>
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <title>Stock Card - ${escapeHtml(product.name)}</title>
+  <title>Stock Cards</title>
   <style>
     @page { size: A4 portrait; margin: 14mm; }
     body { font-family: Arial, sans-serif; color: #17212b; margin: 0; font-size: 11px; }
-    .stock-card-sheet {
+    .stock-card-page {
       box-sizing: border-box;
       min-height: 269mm;
       border: 1.5px solid #222;
       padding: 10mm;
+      break-after: page;
+      page-break-after: always;
+    }
+    .stock-card-page:last-child {
+      break-after: auto;
+      page-break-after: auto;
     }
     h1 { text-align: center; font-size: 18px; font-weight: 700; margin: 0 0 18px; }
     .meta { width: 100%; margin-bottom: 18px; }
@@ -696,18 +767,7 @@ function printStockCard() {
   </style>
 </head>
 <body>
-  <div class="stock-card-sheet">
-    <h1>STOCK CARD</h1>
-    <table class="meta">
-      <tr><td>Kode Barang</td><td>: ${escapeHtml(product.name)}</td></tr>
-      <tr><td>Spec Barang</td><td>: ${escapeHtml(product.spec || '-')}</td></tr>
-      <tr><td>Customer</td><td>: ${escapeHtml(customerName(product).trim() || '-')}</td></tr>
-    </table>
-    <table class="card">
-      <thead><tr><th>No</th><th>Tanggal</th><th>No SJ</th><th>Masuk</th><th>Keluar</th><th>Sisa</th><th>Keterangan</th></tr></thead>
-      <tbody>${tableRows || '<tr><td colspan="7" style="text-align:center">Tidak ada transaksi</td></tr>'}</tbody>
-    </table>
-  </div>
+  ${products.map(renderStockCardPage).join('')}
 </body>
 </html>`;
   printWindow.document.write(html);
@@ -720,7 +780,7 @@ function printStockCard() {
 }
 
 function runStockCardAction() {
-  if (!stockCardProduct.value || isStockCardBusy.value) return;
+  if (!stockCardSelectedProducts.value.length || isStockCardBusy.value) return;
   isStockCardBusy.value = true;
   try {
     if (stockCardAction.value === 'print') printStockCard();
