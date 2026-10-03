@@ -677,8 +677,14 @@ function printStockCard() {
   <style>
     @page { size: A4 portrait; margin: 14mm; }
     body { font-family: Arial, sans-serif; color: #17212b; margin: 0; font-size: 11px; }
-    h1 { text-align: center; font-size: 18px; margin: 0 0 16px; }
-    .meta { width: 100%; margin-bottom: 16px; }
+    .stock-card-sheet {
+      box-sizing: border-box;
+      min-height: 269mm;
+      border: 1.5px solid #222;
+      padding: 10mm;
+    }
+    h1 { text-align: center; font-size: 18px; font-weight: 700; margin: 0 0 18px; }
+    .meta { width: 100%; margin-bottom: 18px; }
     .meta td { padding: 3px 0; vertical-align: top; }
     .meta td:first-child { width: 120px; font-weight: 700; }
     table.card { border-collapse: collapse; width: 100%; }
@@ -690,16 +696,18 @@ function printStockCard() {
   </style>
 </head>
 <body>
-  <h1>STOCK CARD</h1>
-  <table class="meta">
-    <tr><td>Kode Barang</td><td>: ${escapeHtml(product.name)}</td></tr>
-    <tr><td>Spec Barang</td><td>: ${escapeHtml(product.spec || '-')}</td></tr>
-    <tr><td>Customer</td><td>: ${escapeHtml(customerName(product).trim() || '-')}</td></tr>
-  </table>
-  <table class="card">
-    <thead><tr><th>No</th><th>Tanggal</th><th>No SJ</th><th>Masuk</th><th>Keluar</th><th>Sisa</th><th>Keterangan</th></tr></thead>
-    <tbody>${tableRows || '<tr><td colspan="7" style="text-align:center">Tidak ada transaksi</td></tr>'}</tbody>
-  </table>
+  <div class="stock-card-sheet">
+    <h1>STOCK CARD</h1>
+    <table class="meta">
+      <tr><td>Kode Barang</td><td>: ${escapeHtml(product.name)}</td></tr>
+      <tr><td>Spec Barang</td><td>: ${escapeHtml(product.spec || '-')}</td></tr>
+      <tr><td>Customer</td><td>: ${escapeHtml(customerName(product).trim() || '-')}</td></tr>
+    </table>
+    <table class="card">
+      <thead><tr><th>No</th><th>Tanggal</th><th>No SJ</th><th>Masuk</th><th>Keluar</th><th>Sisa</th><th>Keterangan</th></tr></thead>
+      <tbody>${tableRows || '<tr><td colspan="7" style="text-align:center">Tidak ada transaksi</td></tr>'}</tbody>
+    </table>
+  </div>
 </body>
 </html>`;
   printWindow.document.write(html);
