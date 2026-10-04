@@ -22,6 +22,8 @@ export const productionOrderSchema = z.object({
   wireSteel: z.string().trim().min(1),
   pcsPerKg: z.number().finite().positive(),
   targetQuantity: nonNegative.default(0),
+  price: z.number().finite().nonnegative().nullable().optional().default(null),
+  scheduleDelivery: z.coerce.date().nullable().optional().default(null),
 })
 export const transactionSchema = z
   .object({

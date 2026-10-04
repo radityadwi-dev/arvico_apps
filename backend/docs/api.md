@@ -18,7 +18,9 @@ Body: `{ "sku": "0114Z-003TM", "name": "0114Z-003TM", "customerId": 1, "initialS
 
 `GET /api/production-orders`, `GET /api/production-orders/:id`, `POST /api/production-orders`, `PUT /api/production-orders/:id`.
 
-Optional list query: `customerId`, `productId`, and `search` (PO number, SKU, model, or customer). Body: `{ "poNumber": "PO-001", "customerId": 1, "productId": 1, "wireSteel": "SWCH", "pcsPerKg": 10, "targetQuantity": 1000 }`.
+Optional list query: `customerId`, `productId`, and `search` (PO number, SKU, model, or customer). Body: `{ "poNumber": "PO-001", "customerId": 1, "productId": 1, "wireSteel": "SWCH", "pcsPerKg": 10, "targetQuantity": 1000, "price": 125.5, "scheduleDelivery": "2026-01-05" }`.
+
+`price` and `scheduleDelivery` are optional and default to `null`. Production-order responses also include `totalDelivered`, `remainingQuantity`, `deliveryStatus`, `finishGood`, `doNumbers`, and `amount`. `totalDelivered` sums `OUT` transactions linked by `production_order_id`; `finishGood` is global current stock for the PO product; and `amount` is `targetQuantity * price` when price is present.
 
 ## Transactions
 

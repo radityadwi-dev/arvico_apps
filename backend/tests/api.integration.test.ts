@@ -19,6 +19,7 @@ async function migrate(pool: Pool) {
     '004_product_description.sql',
     '005_reset_customer_master.sql',
     '006_customer_code.sql',
+    '007_production_order_pricing_schedule.sql',
   ]) {
     const source = await fs.readFile(path.join(migrationDirectory, file), 'utf8')
     await pool.query(source.split('\n-- migrate:down\n')[0])
@@ -92,32 +93,54 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
     assert.equal(product.body.data.customerId, customer.body.data.id)
     assert.equal('customer' in product.body.data, false)
     const reassigned = await request(server, 'PUT', `/api/products/${product.body.data.id}`, {
-      sku: 'PART-1', name: 'Model 1', spec: 'MODEL-SPEC-1', description: 'Updated description', customerId: newCustomer.body.data.id, initialStock: 10, unit: 'PCS',
+      sku: 'PART-1',
+      name: 'Model 1',
+      spec: 'MODEL-SPEC-1',
+      description: 'Updated description',
+      customerId: newCustomer.body.data.id,
+      initialStock: 10,
+      unit: 'PCS',
     })
     assert.equal(reassigned.status, 200)
     assert.equal(reassigned.body.data.customerId, newCustomer.body.data.id)
     assert.equal(reassigned.body.data.description, 'Updated description')
     assert.equal('customer' in reassigned.body.data, false)
     const invalidCustomerProduct = await request(server, 'POST', '/api/products', {
-      sku: 'INVALID-CUSTOMER', name: 'Invalid customer', customerId: 999999, initialStock: 0, unit: 'PCS',
+      sku: 'INVALID-CUSTOMER',
+      name: 'Invalid customer',
+      customerId: 999999,
+      initialStock: 0,
+      unit: 'PCS',
     })
     assert.equal(invalidCustomerProduct.status, 400)
     const skuVariantA = await request(server, 'POST', '/api/products', {
-      sku: '0560-003S-A00', name: 'Variant A', initialStock: 0, unit: 'PCS',
+      sku: '0560-003S-A00',
+      name: 'Variant A',
+      initialStock: 0,
+      unit: 'PCS',
     })
     const skuVariantB = await request(server, 'POST', '/api/products', {
-      sku: '0560S-003-A00', name: 'Variant B', initialStock: 0, unit: 'PCS',
+      sku: '0560S-003-A00',
+      name: 'Variant B',
+      initialStock: 0,
+      unit: 'PCS',
     })
     assert.equal(skuVariantA.status, 201)
     assert.equal(skuVariantB.status, 201)
     const duplicateSku = await request(server, 'POST', '/api/products', {
-      sku: 'PART-1', name: 'Duplicate', initialStock: 0, unit: 'PCS',
+      sku: 'PART-1',
+      name: 'Duplicate',
+      initialStock: 0,
+      unit: 'PCS',
     })
     assert.equal(duplicateSku.status, 409)
     assert.equal(duplicateSku.body.error?.code, 'PRODUCT_SKU_ALREADY_EXISTS')
     const listedProducts = await request(server, 'GET', '/api/products')
     assert.equal(listedProducts.body.meta?.total, 3)
-    assert.equal(listedProducts.body.data.find((item: { id: number }) => item.id === product.body.data.id).currentStock, 10)
+    assert.equal(
+      listedProducts.body.data.find((item: { id: number }) => item.id === product.body.data.id).currentStock,
+      10,
+    )
     const po = await request(server, 'POST', '/api/production-orders', {
       poNumber: 'PO-1',
       customerId: customer.body.data.id,
@@ -125,8 +148,15 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
       wireSteel: 'SWCH',
       pcsPerKg: 4,
       targetQuantity: 20,
+      price: 2.5,
+      scheduleDelivery: '2026-10-05',
     })
     assert.equal(po.status, 201)
+    assert.equal(po.body.data.price, 2.5)
+    assert.equal(po.body.data.scheduleDelivery, '2026-10-05')
+    assert.equal(po.body.data.totalDelivered, 0)
+    assert.equal(po.body.data.remainingQuantity, 20)
+    assert.equal(po.body.data.amount, 50)
     const filtered = await request(
       server,
       'GET',
@@ -151,6 +181,10 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
     })
     assert.equal(stockOut.status, 201)
     assert.equal(stockOut.body.data.doNumber, 'DO-1')
+    const poAfterDelivery = await request(server, 'GET', `/api/production-orders/${po.body.data.id}`)
+    assert.equal(poAfterDelivery.body.data.totalDelivered, 12)
+    assert.equal(poAfterDelivery.body.data.remainingQuantity, 8)
+    assert.deepEqual(poAfterDelivery.body.data.doNumbers, ['DO-1'])
     const updated = await request(server, 'PUT', `/api/transactions/${stockOut.body.data.id}`, {
       productId: product.body.data.id,
       productionOrderId: po.body.data.id,
@@ -190,7 +224,10 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
     assert.equal(blockedDelete.status, 409)
     assert.equal(blockedDelete.body.error?.code, 'PRODUCT_HAS_DEPENDENCIES')
     const deletable = await request(server, 'POST', '/api/products', {
-      sku: 'DELETE-ME', name: 'Delete me', initialStock: 0, unit: 'PCS',
+      sku: 'DELETE-ME',
+      name: 'Delete me',
+      initialStock: 0,
+      unit: 'PCS',
     })
     const testMovement = await request(server, 'POST', '/api/transactions', {
       productId: deletable.body.data.id,

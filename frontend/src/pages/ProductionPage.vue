@@ -4,7 +4,7 @@
       <div>
         <div class="eyebrow">MANUFACTURING</div>
         <h1>Production / PO</h1>
-        <p>PO, stok gudang saat ini, dan riwayat transaksi.</p>
+        <p>PO, pengiriman, dan stok Finish Good.</p>
       </div>
       <q-btn
         unelevated
@@ -18,8 +18,8 @@
       />
     </div>
     <q-banner rounded class="q-mb-md bg-blue-1 text-primary"
-      >Finish Good menunjukkan stok gudang saat ini. Stock In, Stock Out, dan No. DO dibaca dari
-      Transaction.</q-banner
+      >Finish Good menunjukkan stok global Product. Ringkasan pengiriman dan No. DO berasal dari
+      transaksi yang terkait dengan PO.</q-banner
     >
     <q-card flat bordered>
       <q-table
@@ -38,11 +38,22 @@
               outlined
               dense
               clearable
-              placeholder="Cari PO / Part / Model..."
+              placeholder="Cari PO / Customer / Part / Wire Steel / No. DO..."
               style="min-width: 230px"
               ><template #prepend><q-icon name="search" /></template
-            ></q-input></div
-        ></template>
+            ></q-input>
+          </div>
+          <q-select
+            v-model="selectedStatus"
+            outlined
+            dense
+            clearable
+            label="Status: Semua"
+            style="min-width: 150px"
+            :options="statusOptions"
+          />
+          ></template
+        >
         <template #header-cell-customer="props"
           ><q-th :props="props"
             ><q-select
@@ -58,6 +69,28 @@
               @click.stop /></q-th
         ></template>
         <template #body-cell-finishGood="props"
+          ><q-td :props="props">{{ formatNumber(props.value) }}</q-td></template
+        >
+        <template #body-cell-price="props"
+          ><q-td :props="props">{{ formatNumber(props.value) }}</q-td></template
+        >
+        <template #body-cell-scheduleDelivery="props"
+          ><q-td :props="props">{{ formatDate(props.value) }}</q-td></template
+        >
+        <template #body-cell-totalDelivered="props"
+          ><q-td :props="props">{{ formatNumber(props.value) }}</q-td></template
+        >
+        <template #body-cell-remainingQuantity="props"
+          ><q-td :props="props">
+            <div :class="remainingClass(props.row.order.deliveryStatus)">
+              {{ formatNumber(props.value) }}
+            </div>
+            <q-badge
+              :color="statusColor(props.row.order.deliveryStatus)"
+              :label="props.row.order.deliveryStatus"
+            /> </q-td
+        ></template>
+        <template #body-cell-amount="props"
           ><q-td :props="props">{{ formatNumber(props.value) }}</q-td></template
         >
         <template #body-cell-doNumbers="props"
@@ -76,13 +109,7 @@
               dense
               icon="edit"
               color="grey-7"
-              @click="openEditDialog(props.row.order)" /><q-btn
-              flat
-              round
-              dense
-              icon="delete"
-              color="negative"
-              @click="confirmDelete(props.row.order)" /></q-td
+              @click="openEditDialog(props.row.order)" /></q-td
         ></template>
       </q-table>
     </q-card>
@@ -153,7 +180,27 @@
               type="number"
               min="0"
               label="Target PO"
-              hint="Opsional; bukan Finish Good." /></q-card-section
+              hint="Opsional; bukan Finish Good." />
+            <div class="row q-col-gutter-md">
+              <div class="col-12 col-md-6">
+                <q-input
+                  v-model.number="form.price"
+                  outlined
+                  type="number"
+                  min="0"
+                  step="0.000001"
+                  label="Price"
+                  :rules="[nonNegative]"
+                />
+              </div>
+              <div class="col-12 col-md-6">
+                <q-input
+                  v-model="form.scheduleDelivery"
+                  outlined
+                  type="date"
+                  label="Schedule Delivery"
+                />
+              </div></div></q-card-section
           ><q-card-actions align="right" class="q-pa-md"
             ><q-btn flat label="Batal" no-caps @click="dialogOpen = false" /><q-btn
               unelevated
@@ -163,21 +210,6 @@
               no-caps
               :loading="isSaving"
               :disable="isSaving" /></q-card-actions></q-form></q-card
-    ></q-dialog>
-    <q-dialog v-model="deleteDialogOpen"
-      ><q-card style="min-width: 320px"
-        ><q-card-section
-          ><div class="text-h6">Hapus PO?</div>
-          <div class="q-mt-sm text-grey-7">
-            Data PO akan dihapus. Transaction dan stok tidak berubah.
-          </div></q-card-section
-        ><q-card-actions align="right"
-          ><q-btn flat label="Batal" no-caps @click="deleteDialogOpen = false" /><q-btn
-            unelevated
-            color="negative"
-            label="Hapus"
-            no-caps
-            @click="deleteOrder" /></q-card-actions></q-card
     ></q-dialog>
   </q-page>
 </template>
@@ -199,25 +231,30 @@ type ProductionTableRow = {
   poNumber: string;
   partModel: string;
   wireSteel: string;
+  targetQuantity: number;
+  price: number | null;
+  scheduleDelivery: string | null;
+  totalDelivered: number;
   finishGood: number;
-  pcsKg: number;
   doNumbers: string[];
+  remainingQuantity: number;
+  amount: number | null;
   [key: string]: unknown;
 };
 const inventoryStore = useInventoryStore();
 const customerStore = useCustomerStore();
 const productionStore = useProductionStore();
 const selectedCustomer = ref<string | null>(null);
+const selectedStatus = ref<string | null>(null);
 const search = ref('');
 const dialogOpen = ref(false);
-const deleteDialogOpen = ref(false);
 const editingId = ref<number | null>(null);
-const deleteTarget = ref<ProductionOrder | null>(null);
 const isSaving = ref(false);
 const formLoading = ref(false);
 const customerSearch = ref('');
 const creatingCustomer = ref(false);
 const createCustomerValue = '__create_customer__';
+const statusOptions = ['OPEN', 'DELIVERED', 'OVER_DELIVERED'];
 const customerOptions = computed(() =>
   [...new Set(productionStore.orders.map((order) => order.customer))].map((name) => ({
     label: name,
@@ -251,84 +288,61 @@ const filteredOrders = computed(() => {
   const query = search.value.trim().toLowerCase();
   return productionStore.orders.flatMap((order) => {
     if (selectedCustomer.value && order.customer !== selectedCustomer.value) return [];
-    const product = order.product;
-    const partModel = product.sku || product.name;
-    if (query && !`${order.poNumber} ${partModel}`.toLowerCase().includes(query)) return [];
-    return [{ order, product, partModel }];
+    if (selectedStatus.value && order.deliveryStatus !== selectedStatus.value) return [];
+    const partModel = order.product.sku || order.product.name;
+    const searchable = `${order.poNumber} ${order.customer} ${partModel} ${order.wireSteel} ${order.doNumbers.join(' ')}`;
+    if (query && !searchable.toLowerCase().includes(query)) return [];
+    return [{ order, partModel }];
   });
 });
-const activityDates = computed(() =>
-  [
-    ...new Set(
-      filteredOrders.value.flatMap(({ order }) =>
-        order.transactions.map((transaction) => transaction.date),
-      ),
-    ),
-  ].sort(),
-);
-function formatHeaderDate(date: string) {
-  const [year, month, day] = date.split('-');
-  return year && month && day ? `${day}-${month}-${year}` : date;
-}
 const columns = computed(() => [
   { name: 'customer', label: 'Customer', field: 'customer', align: 'left' as const },
   { name: 'poNumber', label: 'PO', field: 'poNumber', align: 'left' as const },
   { name: 'partModel', label: 'Part / Model', field: 'partModel', align: 'left' as const },
   { name: 'wireSteel', label: 'Wire Steel', field: 'wireSteel', align: 'left' as const },
+  { name: 'targetQuantity', label: 'Qty PO', field: 'targetQuantity', align: 'right' as const },
+  { name: 'price', label: 'Price', field: 'price', align: 'right' as const },
+  {
+    name: 'scheduleDelivery',
+    label: 'Schedule Delivery',
+    field: 'scheduleDelivery',
+    align: 'left' as const,
+  },
+  {
+    name: 'totalDelivered',
+    label: 'Total Delivered',
+    field: 'totalDelivered',
+    align: 'right' as const,
+  },
   { name: 'finishGood', label: 'Finish Good', field: 'finishGood', align: 'right' as const },
-  { name: 'pcsKg', label: 'PCS/KG', field: 'pcsKg', align: 'right' as const },
-  ...activityDates.value.flatMap((date) => [
-    {
-      name: `stockIn-${date}`,
-      label: `Stock In ${formatHeaderDate(date)}`,
-      field: `stockIn-${date}`,
-      align: 'right' as const,
-      format: formatNumber,
-    },
-    {
-      name: `stockOut-${date}`,
-      label: `Stock Out ${formatHeaderDate(date)}`,
-      field: `stockOut-${date}`,
-      align: 'right' as const,
-      format: formatNumber,
-    },
-  ]),
   { name: 'doNumbers', label: 'No. DO', field: 'doNumbers', align: 'left' as const },
+  {
+    name: 'remainingQuantity',
+    label: 'Sisa PO / Return',
+    field: 'remainingQuantity',
+    align: 'right' as const,
+  },
+  { name: 'amount', label: 'Amount', field: 'amount', align: 'right' as const },
   { name: 'actions', label: '', field: 'id', align: 'right' as const },
 ]);
 const rows = computed<ProductionTableRow[]>(() => {
-  return filteredOrders.value.map(({ order, product, partModel }) => {
-    const movements = order.transactions;
-    const row: ProductionTableRow = {
+  return filteredOrders.value.map(({ order, partModel }) => {
+    return {
       id: order.id,
       order,
       customer: order.customer,
       poNumber: order.poNumber,
       partModel,
       wireSteel: order.wireSteel,
-      finishGood: product.currentStock,
-      pcsKg: order.pcsKg,
-      doNumbers: [
-        ...new Set(
-          movements
-            .filter((transaction) => transaction.type === 'OUT')
-            .map((transaction) => transaction.doNumber?.trim())
-            .filter((number): number is string => Boolean(number)),
-        ),
-      ],
+      targetQuantity: order.targetQuantity,
+      price: order.price,
+      scheduleDelivery: order.scheduleDelivery,
+      totalDelivered: order.totalDelivered,
+      finishGood: order.finishGood,
+      doNumbers: order.doNumbers,
+      remainingQuantity: order.remainingQuantity,
+      amount: order.amount,
     };
-    activityDates.value.forEach((date) => {
-      const dayMovements = movements.filter((transaction) => transaction.date === date);
-      const stockIn = dayMovements
-        .filter((transaction) => transaction.type === 'IN')
-        .reduce((total, transaction) => total + transaction.quantity, 0);
-      const stockOut = dayMovements
-        .filter((transaction) => transaction.type === 'OUT')
-        .reduce((total, transaction) => total + transaction.quantity, 0);
-      row[`stockIn-${date}`] = stockIn || null;
-      row[`stockOut-${date}`] = stockOut || null;
-    });
-    return row;
   });
 });
 const form = reactive<ProductionInput>({
@@ -338,8 +352,12 @@ const form = reactive<ProductionInput>({
   wireSteel: '',
   pcsKg: 0,
   targetQuantity: undefined,
+  price: null,
+  scheduleDelivery: null,
 });
 const required = (value: string) => Boolean(value?.trim()) || 'Wajib diisi';
+const nonNegative = (value: number | null) =>
+  value === null || (Number.isFinite(value) && value >= 0) || 'Price tidak boleh negatif';
 function resetForm() {
   Object.assign(form, {
     productId: 0,
@@ -348,6 +366,8 @@ function resetForm() {
     wireSteel: '',
     pcsKg: 0,
     targetQuantity: undefined,
+    price: null,
+    scheduleDelivery: null,
   });
 }
 async function openAddDialog() {
@@ -399,7 +419,16 @@ watch(
 );
 function openEditDialog(order: ProductionOrder) {
   editingId.value = order.id;
-  Object.assign(form, order);
+  Object.assign(form, {
+    productId: order.productId,
+    poNumber: order.poNumber,
+    customerId: order.customerId,
+    wireSteel: order.wireSteel,
+    pcsKg: order.pcsKg,
+    targetQuantity: order.targetQuantity,
+    price: order.price,
+    scheduleDelivery: order.scheduleDelivery,
+  });
   customerSearch.value = order.customer;
   dialogOpen.value = true;
 }
@@ -409,7 +438,8 @@ async function saveOrder() {
   try {
     const parsedCustomerId =
       typeof form.customerId === 'number' ? form.customerId : Number(form.customerId);
-    const customerId = Number.isInteger(parsedCustomerId) && parsedCustomerId > 0 ? parsedCustomerId : null;
+    const customerId =
+      Number.isInteger(parsedCustomerId) && parsedCustomerId > 0 ? parsedCustomerId : null;
     if (editingId.value === null) await productionStore.addOrder({ ...form, customerId });
     else await productionStore.updateOrder(editingId.value, { ...form, customerId });
     dialogOpen.value = false;
@@ -424,24 +454,19 @@ async function saveOrder() {
     isSaving.value = false;
   }
 }
-function confirmDelete(order: ProductionOrder) {
-  deleteTarget.value = order;
-  deleteDialogOpen.value = true;
-}
-function deleteOrder() {
-  if (!deleteTarget.value) return;
-  try {
-    productionStore.deleteOrder(deleteTarget.value.id);
-  } catch (error) {
-    Notify.create({
-      type: 'negative',
-      message: error instanceof Error ? error.message : 'PO gagal dihapus.',
-      icon: 'error',
-    });
-  }
-}
 function formatNumber(value: number | null | undefined) {
   return value === null || value === undefined ? '—' : value.toLocaleString('id-ID');
+}
+function formatDate(value: string | null | undefined) {
+  if (!value) return '—';
+  const [year, month, day] = value.split('-');
+  return year && month && day ? `${day}-${month}-${year}` : value;
+}
+function statusColor(status: ProductionOrder['deliveryStatus']) {
+  return status === 'OVER_DELIVERED' ? 'negative' : status === 'DELIVERED' ? 'positive' : 'primary';
+}
+function remainingClass(status: ProductionOrder['deliveryStatus']) {
+  return status === 'OVER_DELIVERED' ? 'text-negative text-weight-bold' : '';
 }
 onMounted(() => {
   void productionStore.load();

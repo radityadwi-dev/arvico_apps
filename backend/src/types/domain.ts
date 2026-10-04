@@ -33,6 +33,14 @@ export interface ProductionOrder {
   wireSteel: string
   pcsPerKg: number
   targetQuantity: number
+  price: number | null
+  scheduleDelivery: string | null
+  totalDelivered: number
+  remainingQuantity: number
+  deliveryStatus: 'OPEN' | 'DELIVERED' | 'OVER_DELIVERED'
+  finishGood: number
+  doNumbers: string[]
+  amount: number | null
   createdAt: string
   updatedAt: string
   transactions: Array<Pick<StockTransaction, 'id' | 'type' | 'quantity' | 'date' | 'doNumber'>>

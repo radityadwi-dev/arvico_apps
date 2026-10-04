@@ -15,6 +15,14 @@ type Row = {
   wire_steel: string
   pcs_per_kg: string
   target_quantity: string
+  price: string | null
+  schedule_delivery: Date | null
+  total_delivered: string
+  remaining_quantity: string
+  delivery_status: 'OPEN' | 'DELIVERED' | 'OVER_DELIVERED'
+  finish_good: string
+  do_numbers: string[]
+  amount: string | null
   created_at: Date
   updated_at: Date
   transactions: Array<{
@@ -25,10 +33,30 @@ type Row = {
     doNumber: string | null
   }>
 }
-const select = `po.id, po.po_number, po.customer_id, c.name AS customer_name, po.product_id, p.sku, p.name AS product_name, p.unit, ps.current_stock, po.wire_steel, po.pcs_per_kg, po.target_quantity, po.created_at, po.updated_at,
+const select = `po.id, po.po_number, po.customer_id, c.name AS customer_name, po.product_id, p.sku, p.name AS product_name, p.unit, ps.current_stock, po.wire_steel, po.pcs_per_kg, po.target_quantity, po.price, po.schedule_delivery, po.created_at, po.updated_at,
+  delivery.total_delivered,
+  po.target_quantity - delivery.total_delivered AS remaining_quantity,
+  CASE
+    WHEN delivery.total_delivered > po.target_quantity THEN 'OVER_DELIVERED'
+    WHEN delivery.total_delivered = po.target_quantity THEN 'DELIVERED'
+    ELSE 'OPEN'
+  END AS delivery_status,
+  ps.current_stock AS finish_good,
+  delivery.do_numbers,
+  CASE WHEN po.price IS NULL THEN NULL ELSE po.target_quantity * po.price END AS amount,
   COALESCE((SELECT json_agg(json_build_object('id', t.id, 'type', t.type, 'quantity', t.quantity, 'date', t.date, 'doNumber', t.do_number) ORDER BY t.date, t.id)
     FROM transactions t WHERE t.production_order_id = po.id), '[]'::json) AS transactions
-  FROM production_orders po JOIN customers c ON c.id = po.customer_id JOIN products p ON p.id = po.product_id JOIN product_stock ps ON ps.product_id = p.id`
+  FROM production_orders po
+  JOIN customers c ON c.id = po.customer_id
+  JOIN products p ON p.id = po.product_id
+  JOIN product_stock ps ON ps.product_id = p.id
+  LEFT JOIN LATERAL (
+    SELECT
+      COALESCE(SUM(t.quantity), 0) AS total_delivered,
+      COALESCE(array_agg(DISTINCT t.do_number ORDER BY t.do_number) FILTER (WHERE t.do_number IS NOT NULL), ARRAY[]::text[]) AS do_numbers
+    FROM transactions t
+    WHERE t.production_order_id = po.id AND t.type = 'OUT'
+  ) delivery ON true`
 const map = (row: Row): ProductionOrder => ({
   id: Number(row.id),
   poNumber: row.po_number,
@@ -45,6 +73,14 @@ const map = (row: Row): ProductionOrder => ({
   wireSteel: row.wire_steel,
   pcsPerKg: Number(row.pcs_per_kg),
   targetQuantity: Number(row.target_quantity),
+  price: row.price === null ? null : Number(row.price),
+  scheduleDelivery: row.schedule_delivery ? row.schedule_delivery.toISOString().slice(0, 10) : null,
+  totalDelivered: Number(row.total_delivered),
+  remainingQuantity: Number(row.remaining_quantity),
+  deliveryStatus: row.delivery_status,
+  finishGood: Number(row.finish_good),
+  doNumbers: row.do_numbers ?? [],
+  amount: row.amount === null ? null : Number(row.amount),
   createdAt: row.created_at.toISOString(),
   updatedAt: row.updated_at.toISOString(),
   transactions: row.transactions ?? [],
@@ -93,10 +129,21 @@ export class ProductionOrderRepository {
     wireSteel: string
     pcsPerKg: number
     targetQuantity: number
+    price: number | null
+    scheduleDelivery: Date | null
   }): Promise<ProductionOrder> {
     const result = await this.database.query<Row>(
-      `WITH inserted AS (INSERT INTO production_orders (po_number, customer_id, product_id, wire_steel, pcs_per_kg, target_quantity) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id) SELECT ${select} WHERE po.id = (SELECT id FROM inserted)`,
-      [input.poNumber, input.customerId, input.productId, input.wireSteel, input.pcsPerKg, input.targetQuantity],
+      `WITH inserted AS (INSERT INTO production_orders (po_number, customer_id, product_id, wire_steel, pcs_per_kg, target_quantity, price, schedule_delivery) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id) SELECT ${select} WHERE po.id = (SELECT id FROM inserted)`,
+      [
+        input.poNumber,
+        input.customerId,
+        input.productId,
+        input.wireSteel,
+        input.pcsPerKg,
+        input.targetQuantity,
+        input.price,
+        input.scheduleDelivery,
+      ],
     )
     return map(result.rows[0])
   }
@@ -109,11 +156,23 @@ export class ProductionOrderRepository {
       wireSteel: string
       pcsPerKg: number
       targetQuantity: number
+      price: number | null
+      scheduleDelivery: Date | null
     },
   ): Promise<ProductionOrder | null> {
     const result = await this.database.query<Row>(
-      `WITH updated AS (UPDATE production_orders SET po_number = $2, customer_id = $3, product_id = $4, wire_steel = $5, pcs_per_kg = $6, target_quantity = $7, updated_at = now() WHERE id = $1 RETURNING id) SELECT ${select} WHERE po.id = (SELECT id FROM updated)`,
-      [id, input.poNumber, input.customerId, input.productId, input.wireSteel, input.pcsPerKg, input.targetQuantity],
+      `WITH updated AS (UPDATE production_orders SET po_number = $2, customer_id = $3, product_id = $4, wire_steel = $5, pcs_per_kg = $6, target_quantity = $7, price = $8, schedule_delivery = $9, updated_at = now() WHERE id = $1 RETURNING id) SELECT ${select} WHERE po.id = (SELECT id FROM updated)`,
+      [
+        id,
+        input.poNumber,
+        input.customerId,
+        input.productId,
+        input.wireSteel,
+        input.pcsPerKg,
+        input.targetQuantity,
+        input.price,
+        input.scheduleDelivery,
+      ],
     )
     return result.rows[0] ? map(result.rows[0]) : null
   }

@@ -10,6 +10,8 @@ export type ProductionOrderInput = {
   wireSteel: string
   pcsPerKg: number
   targetQuantity: number
+  price: number | null
+  scheduleDelivery: Date | null
 }
 export class ProductionOrderService {
   constructor(
@@ -29,15 +31,15 @@ export class ProductionOrderService {
   private async validate(input: ProductionOrderInput, customers = this.customers, products = this.products) {
     if (!(await customers.findById(input.customerId)))
       throw new AppError(400, 'INVALID_CUSTOMER', 'Customer was not found')
-    if (!(await products.findById(input.productId)))
-      throw new AppError(400, 'INVALID_PRODUCT', 'Product was not found')
+    if (!(await products.findById(input.productId))) throw new AppError(400, 'INVALID_PRODUCT', 'Product was not found')
   }
   async create(input: ProductionOrderInput) {
     return this.withTransaction(async (client) => {
       const orders = new ProductionOrderRepository(client)
       await this.validate(input, new CustomerRepository(client), new ProductRepository(client))
-      try { return await orders.create(input) }
-      catch (error) {
+      try {
+        return await orders.create(input)
+      } catch (error) {
         if (isUniqueViolation(error)) throw new AppError(409, 'PO_NUMBER_ALREADY_EXISTS', 'PO number already exists')
         throw error
       }
@@ -46,10 +48,12 @@ export class ProductionOrderService {
   async update(id: number, input: ProductionOrderInput) {
     return this.withTransaction(async (client) => {
       const orders = new ProductionOrderRepository(client)
-      if (!(await orders.findById(id))) throw new AppError(404, 'PRODUCTION_ORDER_NOT_FOUND', 'Production order was not found')
+      if (!(await orders.findById(id)))
+        throw new AppError(404, 'PRODUCTION_ORDER_NOT_FOUND', 'Production order was not found')
       await this.validate(input, new CustomerRepository(client), new ProductRepository(client))
-      try { return (await orders.update(id, input))! }
-      catch (error) {
+      try {
+        return (await orders.update(id, input))!
+      } catch (error) {
         if (isUniqueViolation(error)) throw new AppError(409, 'PO_NUMBER_ALREADY_EXISTS', 'PO number already exists')
         throw error
       }
@@ -65,7 +69,9 @@ export class ProductionOrderService {
     } catch (error) {
       await client.query('ROLLBACK')
       throw error
-    } finally { client.release() }
+    } finally {
+      client.release()
+    }
   }
 }
 function isUniqueViolation(error: unknown): error is { code: string } {

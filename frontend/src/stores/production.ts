@@ -10,7 +10,15 @@ export interface ProductionOrder {
   customerId: number;
   wireSteel: string;
   pcsKg: number;
-  targetQuantity?: number;
+  targetQuantity: number;
+  price: number | null;
+  scheduleDelivery: string | null;
+  totalDelivered: number;
+  remainingQuantity: number;
+  deliveryStatus: 'OPEN' | 'DELIVERED' | 'OVER_DELIVERED';
+  finishGood: number;
+  doNumbers: string[];
+  amount: number | null;
   product: { id: number; sku: string; name: string; unit: string; currentStock: number };
   transactions: Array<{
     id: number;
@@ -27,6 +35,8 @@ export type ProductionInput = {
   wireSteel: string;
   pcsKg: number;
   targetQuantity?: number | undefined;
+  price: number | null;
+  scheduleDelivery: string | null;
 };
 type BackendOrder = {
   id: number;
@@ -37,6 +47,14 @@ type BackendOrder = {
   wireSteel: string;
   pcsPerKg: number;
   targetQuantity: number;
+  price: number | null;
+  scheduleDelivery: string | null;
+  totalDelivered: number;
+  remainingQuantity: number;
+  deliveryStatus: 'OPEN' | 'DELIVERED' | 'OVER_DELIVERED';
+  finishGood: number;
+  doNumbers: string[];
+  amount: number | null;
   product: { id: number; sku: string; name: string; unit: string; currentStock: number };
   transactions: Array<{
     id: number;
@@ -55,6 +73,14 @@ const mapOrder = (o: BackendOrder): ProductionOrder => ({
   wireSteel: o.wireSteel,
   pcsKg: o.pcsPerKg,
   targetQuantity: o.targetQuantity,
+  price: o.price ?? null,
+  scheduleDelivery: o.scheduleDelivery ?? null,
+  totalDelivered: o.totalDelivered ?? 0,
+  remainingQuantity: o.remainingQuantity ?? 0,
+  deliveryStatus: o.deliveryStatus ?? 'OPEN',
+  finishGood: o.finishGood ?? 0,
+  doNumbers: o.doNumbers ?? [],
+  amount: o.amount ?? null,
   product: o.product,
   transactions: o.transactions,
 });
@@ -91,6 +117,8 @@ export const useProductionStore = defineStore('production', () => {
       wireSteel: input.wireSteel,
       pcsPerKg: input.pcsKg,
       targetQuantity: input.targetQuantity ?? 0,
+      price: input.price,
+      scheduleDelivery: input.scheduleDelivery,
     });
     orders.value.unshift(mapOrder(created));
   }
@@ -103,6 +131,8 @@ export const useProductionStore = defineStore('production', () => {
       wireSteel: input.wireSteel,
       pcsPerKg: input.pcsKg,
       targetQuantity: input.targetQuantity ?? 0,
+      price: input.price,
+      scheduleDelivery: input.scheduleDelivery,
     });
     const index = orders.value.findIndex((order) => order.id === id);
     if (index >= 0) orders.value[index] = mapOrder(updated);
