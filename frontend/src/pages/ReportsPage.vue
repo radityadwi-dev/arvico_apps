@@ -109,6 +109,8 @@
               clearable
               emit-value
               map-options
+              option-label="label"
+              option-value="value"
               label="Filter by customer"
               hint="Leave empty to include all customers"
               :options="customerOptions"
@@ -178,6 +180,8 @@
               clearable
               emit-value
               map-options
+              option-label="label"
+              option-value="value"
               label="Filter by customer"
               hint="Leave empty to include all customers"
               :options="customerOptions"
