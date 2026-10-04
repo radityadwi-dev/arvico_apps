@@ -180,4 +180,28 @@ export class ProductionOrderRepository {
     )
     return result.rows[0] ? map(result.rows[0]) : null
   }
+
+  async delete(id: number): Promise<'not_found' | 'has_transactions' | 'deleted'> {
+    const order = await this.database.query<{ id: string }>('SELECT id FROM production_orders WHERE id = $1', [id])
+    if (!order.rows[0]) return 'not_found'
+
+    const transactions = await this.database.query<{ id: string }>(
+      'SELECT id FROM transactions WHERE production_order_id = $1 LIMIT 1',
+      [id],
+    )
+    if (transactions.rows[0]) return 'has_transactions'
+
+    try {
+      const result = await this.database.query('DELETE FROM production_orders WHERE id = $1', [id])
+      return result.rowCount === 1 ? 'deleted' : 'not_found'
+    } catch (error) {
+      // Keep the safety rule intact if a transaction is linked concurrently.
+      if (isForeignKeyViolation(error)) return 'has_transactions'
+      throw error
+    }
+  }
+}
+
+function isForeignKeyViolation(error: unknown): error is { code: string } {
+  return typeof error === 'object' && error !== null && 'code' in error && (error as { code: string }).code === '23503'
 }

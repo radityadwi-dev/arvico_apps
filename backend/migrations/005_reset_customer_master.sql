@@ -5,7 +5,7 @@ DECLARE
   approved_names text[] := ARRAY[
     'MINDA-MAI', 'MINDA-MAA', 'EMSONIC', 'HORIZOYA', 'PANASONIC',
     'DAEBAEK', 'HIT', 'ZEUS', 'ISM', 'SSANG YONG INDONESIA',
-    'TCK', 'TKI', 'WOOIN', 'YMI', 'ZINUS'
+    'TCK', 'TKI',  'WOOIN', 'YMI', 'ZINUS'
   ];
 BEGIN
   -- production_orders.customer_id is NOT NULL and ON DELETE RESTRICT. Refuse

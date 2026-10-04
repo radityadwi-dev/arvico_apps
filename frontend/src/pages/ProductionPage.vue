@@ -104,10 +104,36 @@
               dense
               icon="edit"
               color="grey-7"
-              @click="openEditDialog(props.row.order)" /></q-td
+              aria-label="Edit PO"
+              @click="openEditDialog(props.row.order)" /><q-btn
+              flat
+              round
+              dense
+              icon="delete"
+              color="negative"
+              aria-label="Delete PO"
+              @click="openDeleteDialog(props.row.order)" /></q-td
         ></template>
       </q-table>
     </q-card>
+    <q-dialog v-model="deleteDialogOpen" persistent
+      ><q-card style="width: 440px; max-width: 95vw"
+        ><q-card-section
+          ><div class="text-h6">Hapus Production Order?</div>
+          <p v-if="deleteTarget" class="q-mb-none">
+            Hapus PO <strong>{{ deleteTarget.poNumber }}</strong> untuk Part / Model
+            <strong>{{ deleteTarget.product.sku || deleteTarget.product.name }}</strong
+            >?
+          </p></q-card-section
+        ><q-card-actions align="right"
+          ><q-btn flat label="No" no-caps @click="closeDeleteDialog" /><q-btn
+            unelevated
+            color="negative"
+            label="Hapus"
+            no-caps
+            :loading="isDeleting"
+            @click="deleteOrder" /></q-card-actions></q-card
+    ></q-dialog>
     <q-dialog v-model="dialogOpen" persistent
       ><q-card style="width: 620px; max-width: 95vw"
         ><q-card-section
@@ -251,6 +277,9 @@ const search = ref('');
 const dialogOpen = ref(false);
 const editingId = ref<number | null>(null);
 const isSaving = ref(false);
+const deleteDialogOpen = ref(false);
+const deleteTarget = ref<ProductionOrder | null>(null);
+const isDeleting = ref(false);
 const formLoading = ref(false);
 const customerSearch = ref('');
 const creatingCustomer = ref(false);
@@ -432,6 +461,38 @@ function openEditDialog(order: ProductionOrder) {
   });
   customerSearch.value = order.customer;
   dialogOpen.value = true;
+}
+function openDeleteDialog(order: ProductionOrder) {
+  deleteTarget.value = order;
+  deleteDialogOpen.value = true;
+}
+function closeDeleteDialog() {
+  if (isDeleting.value) return;
+  deleteDialogOpen.value = false;
+  deleteTarget.value = null;
+}
+async function deleteOrder() {
+  if (!deleteTarget.value || isDeleting.value) return;
+  isDeleting.value = true;
+  try {
+    await productionStore.deleteOrder(deleteTarget.value.id);
+    Notify.create({ type: 'positive', message: 'PO berhasil dihapus.', icon: 'check_circle' });
+    deleteDialogOpen.value = false;
+    deleteTarget.value = null;
+  } catch (error) {
+    Notify.create({
+      type: 'negative',
+      message:
+        error instanceof Error && error.message.includes('related transactions')
+          ? 'PO tidak dapat dihapus karena sudah memiliki transaksi.'
+          : error instanceof Error
+            ? error.message
+            : 'PO gagal dihapus.',
+      icon: 'error',
+    });
+  } finally {
+    isDeleting.value = false;
+  }
 }
 async function saveOrder() {
   if (isSaving.value) return;

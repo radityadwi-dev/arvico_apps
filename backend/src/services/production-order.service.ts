@@ -59,6 +59,20 @@ export class ProductionOrderService {
       }
     })
   }
+  async delete(id: number) {
+    return this.withTransaction(async (client) => {
+      const result = await new ProductionOrderRepository(client).delete(id)
+      if (result === 'not_found')
+        throw new AppError(404, 'PRODUCTION_ORDER_NOT_FOUND', 'Production order was not found')
+      if (result === 'has_transactions') {
+        throw new AppError(
+          409,
+          'PRODUCTION_ORDER_HAS_TRANSACTIONS',
+          'Production Order cannot be deleted because it has related transactions.',
+        )
+      }
+    })
+  }
   private async withTransaction<T>(operation: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await this.database.connect()
     try {

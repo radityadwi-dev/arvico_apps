@@ -137,9 +137,9 @@ export const useProductionStore = defineStore('production', () => {
     const index = orders.value.findIndex((order) => order.id === id);
     if (index >= 0) orders.value[index] = mapOrder(updated);
   }
-  function deleteOrder(_id: number): never {
-    void _id;
-    throw new Error('Backend tidak menyediakan endpoint DELETE production order');
+  async function deleteOrder(id: number) {
+    await api.delete(`/api/production-orders/${id}`);
+    orders.value = orders.value.filter((order) => order.id !== id);
   }
   return {
     orders,

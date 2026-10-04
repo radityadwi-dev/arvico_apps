@@ -47,7 +47,7 @@ function request(server: http.Server, method: string, requestPath: string, body?
         res.on('data', (chunk) => {
           raw += chunk
         })
-        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: JSON.parse(raw) }))
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: raw ? JSON.parse(raw) : {} }))
       },
     )
     req.on('error', reject)
@@ -208,6 +208,9 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
       doNumber: 'DO-1',
     })
     assert.equal(updated.status, 200)
+    const blockedProductionOrderDelete = await request(server, 'DELETE', `/api/production-orders/${po.body.data.id}`)
+    assert.equal(blockedProductionOrderDelete.status, 409)
+    assert.equal(blockedProductionOrderDelete.body.error?.code, 'PRODUCTION_ORDER_HAS_TRANSACTIONS')
     const insufficient = await request(server, 'POST', '/api/transactions', {
       productId: product.body.data.id,
       productionOrderId: po.body.data.id,
@@ -257,6 +260,22 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
     assert.equal(missingMovement.status, 404)
     const deleted = await request(server, 'DELETE', `/api/products/${deletable.body.data.id}`)
     assert.equal(deleted.status, 204)
+
+    const deletablePo = await request(server, 'POST', '/api/production-orders', {
+      poNumber: 'PO-DELETE-ME',
+      customerId: customer.body.data.id,
+      productId: product.body.data.id,
+      wireSteel: 'SWCH',
+      pcsPerKg: 4,
+      targetQuantity: 5,
+      price: null,
+      scheduleDelivery: null,
+    })
+    assert.equal(deletablePo.status, 201)
+    const deletedPo = await request(server, 'DELETE', `/api/production-orders/${deletablePo.body.data.id}`)
+    assert.equal(deletedPo.status, 204)
+    const missingPo = await request(server, 'GET', `/api/production-orders/${deletablePo.body.data.id}`)
+    assert.equal(missingPo.status, 404)
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
     await pool.end()

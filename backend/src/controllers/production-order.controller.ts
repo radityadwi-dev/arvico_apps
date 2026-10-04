@@ -42,4 +42,12 @@ export class ProductionOrderController {
       next(error)
     }
   }
+  delete: RequestHandler = async (req, res, next) => {
+    try {
+      await this.service.delete(requiredId(req))
+      res.status(204).send()
+    } catch (error) {
+      next(error)
+    }
+  }
 }
