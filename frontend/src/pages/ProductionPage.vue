@@ -39,34 +39,29 @@
               dense
               clearable
               placeholder="Cari PO / Customer / Part / Wire Steel / No. DO..."
-              style="min-width: 230px"
+              class="production-search"
               ><template #prepend><q-icon name="search" /></template
             ></q-input>
-          </div>
-          <q-select
-            v-model="selectedStatus"
-            outlined
-            dense
-            clearable
-            label="Status: Semua"
-            style="min-width: 150px"
-            :options="statusOptions"
-          />
-          ></template
-        >
-        <template #header-cell-customer="props"
-          ><q-th :props="props"
-            ><q-select
+            <q-select
+              v-model="selectedStatus"
+              outlined
+              dense
+              clearable
+              label="Status: Semua"
+              class="production-filter"
+              :options="statusOptions"
+            />
+            <q-select
               v-model="selectedCustomer"
-              borderless
+              outlined
               dense
               clearable
               emit-value
               map-options
               label="Customer: Semua"
-              style="min-width: 170px"
+              class="production-customer-filter"
               :options="customerOptions"
-              @click.stop /></q-th
+            /></div
         ></template>
         <template #body-cell-finishGood="props"
           ><q-td :props="props">{{ formatNumber(props.value) }}</q-td></template
@@ -476,9 +471,25 @@ onMounted(() => {
 <style scoped>
 .table-toolbar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 12px;
   align-items: center;
+  width: 100%;
+  min-width: max-content;
+}
+:deep(.q-table__top) {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.production-search {
+  flex: 1 1 360px;
+  min-width: 280px;
+}
+.production-filter {
+  flex: 0 0 150px;
+}
+.production-customer-filter {
+  flex: 0 0 190px;
 }
 .do-list {
   line-height: 1.6;
