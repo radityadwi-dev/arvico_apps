@@ -157,6 +157,20 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
     assert.equal(po.body.data.totalDelivered, 0)
     assert.equal(po.body.data.remainingQuantity, 20)
     assert.equal(po.body.data.amount, 50)
+    const updatedPo = await request(server, 'PUT', `/api/production-orders/${po.body.data.id}`, {
+      poNumber: 'PO-1',
+      customerId: customer.body.data.id,
+      productId: product.body.data.id,
+      wireSteel: 'SWRCH',
+      pcsPerKg: 120,
+      targetQuantity: 20,
+      price: 500,
+      scheduleDelivery: '2026-10-10',
+    })
+    assert.equal(updatedPo.status, 200)
+    assert.equal(updatedPo.body.data.price, 500)
+    assert.equal(updatedPo.body.data.scheduleDelivery, '2026-10-10')
+    assert.equal(updatedPo.body.data.amount, 10000)
     const filtered = await request(
       server,
       'GET',

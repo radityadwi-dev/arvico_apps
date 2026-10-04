@@ -125,7 +125,13 @@
               :rules="[(value) => Boolean(value) || 'Part / Model wajib diisi']" />
             <div class="row q-col-gutter-md">
               <div class="col-12 col-md-6">
-                <q-input v-model="form.poNumber" outlined label="PO *" :rules="[required]" />
+                <q-input
+                  v-model="form.poNumber"
+                  outlined
+                  label="No. PO *"
+                  hint="Nomor PO customer"
+                  :rules="[required]"
+                />
               </div>
               <div class="col-12 col-md-6">
                 <q-select
@@ -174,8 +180,8 @@
               outlined
               type="number"
               min="0"
-              label="Target PO"
-              hint="Opsional; bukan Finish Good." />
+              label="Qty PO"
+              hint="Jumlah screw sesuai PO" />
             <div class="row q-col-gutter-md">
               <div class="col-12 col-md-6">
                 <q-input

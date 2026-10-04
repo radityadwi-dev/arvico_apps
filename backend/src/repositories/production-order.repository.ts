@@ -132,8 +132,8 @@ export class ProductionOrderRepository {
     price: number | null
     scheduleDelivery: Date | null
   }): Promise<ProductionOrder> {
-    const result = await this.database.query<Row>(
-      `WITH inserted AS (INSERT INTO production_orders (po_number, customer_id, product_id, wire_steel, pcs_per_kg, target_quantity, price, schedule_delivery) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id) SELECT ${select} WHERE po.id = (SELECT id FROM inserted)`,
+    const result = await this.database.query<{ id: string }>(
+      `INSERT INTO production_orders (po_number, customer_id, product_id, wire_steel, pcs_per_kg, target_quantity, price, schedule_delivery) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
       [
         input.poNumber,
         input.customerId,
@@ -145,7 +145,11 @@ export class ProductionOrderRepository {
         input.scheduleDelivery,
       ],
     )
-    return map(result.rows[0])
+    const insertedId = result.rows[0]?.id
+    if (!insertedId) throw new Error('Production order was inserted but no ID was returned')
+    const order = await this.findById(Number(insertedId))
+    if (!order) throw new Error('Production order was inserted but could not be loaded')
+    return order
   }
   async update(
     id: number,
