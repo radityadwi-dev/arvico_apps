@@ -10,8 +10,12 @@ export const useCustomerStore = defineStore('customers', () => {
   let loadPromise: Promise<Customer[]> | null = null;
 
   async function load(force = false) {
+    if (loadPromise) {
+      const pendingLoad = loadPromise;
+      const result = await pendingLoad;
+      if (!force) return result;
+    }
     if (loaded && !force) return customers.value;
-    if (loadPromise) return loadPromise;
 
     loading.value = true;
     loadPromise = api
@@ -55,9 +59,8 @@ export const useCustomerStore = defineStore('customers', () => {
     if (existing) return existing;
     try {
       const created = await api.post<Customer>('/api/customers', { name: normalized });
-      customers.value.push(created);
-      loaded = true;
-      return created;
+      await load(true);
+      return customers.value.find((customer) => customer.id === created.id) ?? created;
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 409) throw error;
       await load(true);
@@ -69,5 +72,14 @@ export const useCustomerStore = defineStore('customers', () => {
     }
   }
 
-  return { customers, options, loading, getName, load, createOrGet };
+  async function updateCustomer(id: number, input: { name: string; code?: string }) {
+    const updated = await api.put<Customer>(`/api/customers/${id}`, {
+      name: input.name.trim(),
+      ...(input.code?.trim() ? { code: input.code.trim() } : {}),
+    });
+    await load(true);
+    return customers.value.find((customer) => customer.id === updated.id) ?? updated;
+  }
+
+  return { customers, options, loading, getName, load, createOrGet, updateCustomer };
 });
