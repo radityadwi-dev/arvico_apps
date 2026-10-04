@@ -5,7 +5,7 @@
         v-model="search"
         outlined
         dense
-        placeholder="Cari kode barang, spec, atau customer..."
+        placeholder="Cari kode barang, nama, spec, atau customer..."
         bg-color="white"
         ><template #prepend><q-icon name="search" color="grey-6" /></template
       ></q-input>

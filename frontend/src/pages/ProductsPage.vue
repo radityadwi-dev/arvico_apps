@@ -289,7 +289,7 @@ const isDeleting = ref(false);
 const filtered = computed(() =>
   store.productRows.filter((product) => {
     const haystack =
-      `${product.sku} ${product.spec} ${customerStore.getName(product.customerId)}`.toLowerCase();
+      `${product.sku} ${product.name} ${product.spec} ${customerStore.getName(product.customerId)}`.toLowerCase();
     const matchesSearch = !search.value || haystack.includes(search.value.toLowerCase());
     const matchesStatus =
       !status.value || (status.value === 'Tersedia' ? product.stock > 0 : product.stock === 0);
