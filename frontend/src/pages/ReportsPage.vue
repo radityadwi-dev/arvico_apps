@@ -171,12 +171,10 @@
               :rules="[(value: string) => Boolean(value?.trim()) || 'Title is required']"
             />
             <q-select
-              v-model="printSelectedCustomers"
+              v-model="printSelectedCustomerIds"
               outlined
               multiple
-              use-input
               use-chips
-              hide-selected
               clearable
               emit-value
               map-options
@@ -184,9 +182,20 @@
               option-value="value"
               label="Filter by customer"
               hint="Leave empty to include all customers"
-              :options="customerOptions"
-              :disable="isPrinting || !customerOptions.length"
-            />
+              :options="stockCardCustomerOptions"
+              :disable="isPrinting || !stockCardCustomerOptions.length"
+            >
+              <template #selected-item="scope">
+                <q-chip
+                  dense
+                  removable
+                  :tabindex="scope.tabindex"
+                  @remove="scope.removeAtIndex(scope.index)"
+                >
+                  {{ scope.opt.label }}
+                </q-chip>
+              </template>
+            </q-select>
             <q-select
               v-model="printSelectedModels"
               outlined
@@ -316,7 +325,7 @@ const selectedModels = ref<number[]>([]);
 const isPrinting = ref(false);
 const printDialogOpen = ref(false);
 const printTitle = ref('Stock Finish Good Report');
-const printSelectedCustomers = ref<string[]>([]);
+const printSelectedCustomerIds = ref<number[]>([]);
 const printSelectedModels = ref<number[]>([]);
 type StockCardAction = 'print' | 'export';
 type StockCardRow = {
@@ -584,9 +593,9 @@ function exportReport() {
 // ── Print logic (terpisah dari Export Excel) ──────────────────────────────────
 
 const printModelOptions = computed(() => {
-  const customerFilteredProducts = printSelectedCustomers.value.length
-    ? store.productRows.filter((product) =>
-        printSelectedCustomers.value.includes(customerName(product).trim()),
+  const customerFilteredProducts = printSelectedCustomerIds.value.length
+    ? store.productRows.filter(
+        (product) => product.customerId !== null && printSelectedCustomerIds.value.includes(product.customerId),
       )
     : store.productRows;
 
@@ -597,11 +606,11 @@ const printModelOptions = computed(() => {
 });
 
 // Clear invalid print model selections whenever print customer filter changes
-watch(printSelectedCustomers, (newCustomers) => {
-  if (!newCustomers.length) return;
+watch(printSelectedCustomerIds, (customerIds) => {
+  if (!customerIds.length) return;
   const validIds = new Set(
     store.productRows
-      .filter((product) => newCustomers.includes(customerName(product).trim()))
+      .filter((product) => product.customerId !== null && customerIds.includes(product.customerId))
       .map((product) => product.id),
   );
   printSelectedModels.value = printSelectedModels.value.filter((id) => validIds.has(id));
@@ -609,9 +618,9 @@ watch(printSelectedCustomers, (newCustomers) => {
 
 const filteredPrintProducts = computed(() =>
   store.productRows.filter((product) => {
-    const customer = customerName(product).trim();
     const matchesCustomer =
-      !printSelectedCustomers.value.length || printSelectedCustomers.value.includes(customer);
+      !printSelectedCustomerIds.value.length ||
+      (product.customerId !== null && printSelectedCustomerIds.value.includes(product.customerId));
     if (!matchesCustomer) return false;
 
     const matchesModel =
@@ -621,7 +630,7 @@ const filteredPrintProducts = computed(() =>
 );
 
 function openPrintDialog() {
-  printSelectedCustomers.value = [];
+  printSelectedCustomerIds.value = [];
   printSelectedModels.value = [];
   printDialogOpen.value = true;
 }
