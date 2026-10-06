@@ -15,16 +15,26 @@ export const productSchema = z.object({
   initialStock: nonNegative,
   unit: z.string().trim().min(1).max(50),
 })
-export const productionOrderSchema = z.object({
-  poNumber: z.string().trim().min(1).max(100),
-  customerId: z.coerce.number().int().positive(),
-  productId: z.coerce.number().int().positive(),
-  wireSteel: z.string().trim().min(1),
-  pcsPerKg: z.number().finite().positive(),
-  targetQuantity: nonNegative.default(0),
-  price: z.number().finite().nonnegative().nullable().optional().default(null),
-  scheduleDelivery: z.coerce.date().nullable().optional().default(null),
-})
+export const productionOrderSchema = z
+  .object({
+    poNumber: z.string().trim().min(1).max(100),
+    customerIds: z.array(z.coerce.number().int().positive()).min(1).optional(),
+    customerId: z.coerce.number().int().positive().optional(),
+    productId: z.coerce.number().int().positive(),
+    wireSteel: z.string().trim().min(1),
+    pcsPerKg: z.number().finite().positive(),
+    targetQuantity: nonNegative.default(0),
+    price: z.number().finite().nonnegative().nullable().optional().default(null),
+    scheduleDelivery: z.coerce.date().nullable().optional().default(null),
+  })
+  .superRefine((value, ctx) => {
+    if (!value.customerIds?.length && !value.customerId)
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['customerIds'], message: 'Customer is required' })
+  })
+  .transform((value) => ({
+    ...value,
+    customerIds: [...new Set(value.customerIds?.length ? value.customerIds : [value.customerId!])],
+  }))
 export const transactionSchema = z
   .object({
     productId: z.coerce.number().int().positive(),

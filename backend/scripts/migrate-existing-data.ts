@@ -85,10 +85,14 @@ async function main() {
       const customer = await customerId(item.customer)
       if (!customer) throw new Error(`Production order ${item.poNumber} has no customer`)
       const result = await client.query<{ id: string }>(
-        'INSERT INTO production_orders (po_number, customer_id, product_id, wire_steel, pcs_per_kg, target_quantity) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (po_number) DO UPDATE SET customer_id = EXCLUDED.customer_id, product_id = EXCLUDED.product_id, wire_steel = EXCLUDED.wire_steel, pcs_per_kg = EXCLUDED.pcs_per_kg, target_quantity = EXCLUDED.target_quantity, updated_at = now() RETURNING id',
+        'INSERT INTO production_orders (po_number, customer_id, product_id, wire_steel, pcs_per_kg, target_quantity) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
         [item.poNumber.trim(), customer, productId, item.wireSteel.trim(), item.pcsKg, item.targetQuantity ?? 0],
       )
       orderIds.set(item.id, Number(result.rows[0].id))
+      await client.query(
+        'INSERT INTO production_order_customers (production_order_id, customer_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+        [result.rows[0].id, customer],
+      )
       orders += 1
     }
     for (const item of data.transactions ?? []) {

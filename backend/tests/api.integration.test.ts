@@ -20,6 +20,8 @@ async function migrate(pool: Pool) {
     '005_reset_customer_master.sql',
     '006_customer_code.sql',
     '007_production_order_pricing_schedule.sql',
+    '008_allow_duplicate_production_order_po_numbers.sql',
+    '009_production_order_customers.sql',
   ]) {
     const source = await fs.readFile(path.join(migrationDirectory, file), 'utf8')
     await pool.query(source.split('\n-- migrate:down\n')[0])
@@ -76,6 +78,8 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
     assert.equal(duplicateCustomer.body.error?.code, 'CUSTOMER_ALREADY_EXISTS')
     const newCustomer = await request(server, 'POST', '/api/customers', { name: 'PT Customer Baru' })
     assert.equal(newCustomer.status, 201)
+    const thirdCustomer = await request(server, 'POST', '/api/customers', { name: 'PT Customer Ketiga' })
+    assert.equal(thirdCustomer.status, 201)
     const mixedCaseDuplicate = await request(server, 'POST', '/api/customers', { name: 'Pt CuStOmEr BaRu' })
     assert.equal(mixedCaseDuplicate.status, 409)
     const product = await request(server, 'POST', '/api/products', {
@@ -171,6 +175,102 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
     assert.equal(updatedPo.body.data.price, 500)
     assert.equal(updatedPo.body.data.scheduleDelivery, '2026-10-10')
     assert.equal(updatedPo.body.data.amount, 10000)
+    const multiCustomerPo = await request(server, 'POST', '/api/production-orders', {
+      poNumber: 'PO-MULTI',
+      customerIds: [customer.body.data.id, newCustomer.body.data.id, thirdCustomer.body.data.id],
+      productId: product.body.data.id,
+      wireSteel: 'SWRCH',
+      pcsPerKg: 120,
+      targetQuantity: 25,
+      price: null,
+      scheduleDelivery: null,
+    })
+    assert.equal(multiCustomerPo.status, 201)
+    assert.deepEqual(multiCustomerPo.body.data.customerIds, [
+      customer.body.data.id,
+      newCustomer.body.data.id,
+      thirdCustomer.body.data.id,
+    ])
+    const removedCustomerPo = await request(server, 'PUT', `/api/production-orders/${multiCustomerPo.body.data.id}`, {
+      poNumber: 'PO-MULTI',
+      customerIds: [customer.body.data.id, thirdCustomer.body.data.id],
+      productId: product.body.data.id,
+      wireSteel: 'SWRCH',
+      pcsPerKg: 120,
+      targetQuantity: 25,
+      price: null,
+      scheduleDelivery: null,
+    })
+    assert.equal(removedCustomerPo.status, 200)
+    assert.deepEqual(removedCustomerPo.body.data.customerIds, [customer.body.data.id, thirdCustomer.body.data.id])
+    for (const [poNumber, customerId] of [
+      ['PO-002', customer.body.data.id],
+      ['PO-101', newCustomer.body.data.id],
+      ['PO-201', thirdCustomer.body.data.id],
+    ] as const) {
+      const separateCustomerPo = await request(server, 'POST', '/api/production-orders', {
+        poNumber,
+        customerId,
+        productId: product.body.data.id,
+        wireSteel: 'SWRCH',
+        pcsPerKg: 120,
+        targetQuantity: 10,
+        price: null,
+        scheduleDelivery: null,
+      })
+      assert.equal(separateCustomerPo.status, 201)
+    }
+    const secondPart = await request(server, 'POST', '/api/products', {
+      sku: 'PART-2',
+      name: 'Model 2',
+      initialStock: 0,
+      unit: 'PCS',
+    })
+    const thirdPart = await request(server, 'POST', '/api/products', {
+      sku: 'PART-3',
+      name: 'Model 3',
+      initialStock: 0,
+      unit: 'PCS',
+    })
+    assert.equal(secondPart.status, 201)
+    assert.equal(thirdPart.status, 201)
+    const samePoSecondPart = await request(server, 'POST', '/api/production-orders', {
+      poNumber: 'PO-1',
+      customerId: customer.body.data.id,
+      productId: secondPart.body.data.id,
+      wireSteel: 'SWCH',
+      pcsPerKg: 4,
+      targetQuantity: 30,
+      price: null,
+      scheduleDelivery: null,
+    })
+    const samePoThirdPart = await request(server, 'POST', '/api/production-orders', {
+      poNumber: 'PO-1',
+      customerId: customer.body.data.id,
+      productId: thirdPart.body.data.id,
+      wireSteel: 'SWCH',
+      pcsPerKg: 4,
+      targetQuantity: 40,
+      price: null,
+      scheduleDelivery: null,
+    })
+    assert.equal(samePoSecondPart.status, 201)
+    assert.equal(samePoThirdPart.status, 201)
+    assert.notEqual(samePoSecondPart.body.data.id, samePoThirdPart.body.data.id)
+    const samePoOrders = await request(server, 'GET', '/api/production-orders?search=PO-1')
+    assert.equal(samePoOrders.status, 200)
+    assert.equal(samePoOrders.body.meta?.total, 3)
+    assert.deepEqual(
+      samePoOrders.body.data.map((item: { productId: number; targetQuantity: number }) => [
+        item.productId,
+        item.targetQuantity,
+      ]),
+      [
+        [thirdPart.body.data.id, 40],
+        [secondPart.body.data.id, 30],
+        [product.body.data.id, 20],
+      ],
+    )
     const filtered = await request(
       server,
       'GET',
@@ -221,8 +321,8 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
     assert.equal(insufficient.status, 409)
     assert.equal(insufficient.body.error?.code, 'INSUFFICIENT_STOCK')
     const mismatchProduct = await request(server, 'POST', '/api/products', {
-      sku: 'PART-2',
-      name: 'Model 2',
+      sku: 'PART-MISMATCH',
+      name: 'Mismatch model',
       initialStock: 1,
       unit: 'PCS',
     })

@@ -161,7 +161,7 @@
               </div>
               <div class="col-12 col-md-6">
                 <q-select
-                  v-model="form.customerId"
+                  v-model="form.customerIds"
                   outlined
                   emit-value
                   map-options
@@ -169,6 +169,8 @@
                   :options="formCustomerOptions"
                   option-label="label"
                   option-value="value"
+                  multiple
+                  use-chips
                   use-input
                   fill-input
                   hide-selected
@@ -286,7 +288,7 @@ const creatingCustomer = ref(false);
 const createCustomerValue = '__create_customer__';
 const statusOptions = ['OPEN', 'DELIVERED', 'OVER_DELIVERED'];
 const customerOptions = computed(() =>
-  [...new Set(productionStore.orders.map((order) => order.customer))].map((name) => ({
+  [...new Set(productionStore.orders.flatMap((order) => order.customerNames))].map((name) => ({
     label: name,
     value: name,
   })),
@@ -317,10 +319,10 @@ const formCustomerOptions = computed(() => {
 const filteredOrders = computed(() => {
   const query = search.value.trim().toLowerCase();
   return productionStore.orders.flatMap((order) => {
-    if (selectedCustomer.value && order.customer !== selectedCustomer.value) return [];
+    if (selectedCustomer.value && !order.customerNames.includes(selectedCustomer.value)) return [];
     if (selectedStatus.value && order.deliveryStatus !== selectedStatus.value) return [];
     const partModel = order.product.sku || order.product.name;
-    const searchable = `${order.poNumber} ${order.customer} ${partModel} ${order.wireSteel} ${order.doNumbers.join(' ')}`;
+    const searchable = `${order.poNumber} ${order.customerNames.join(' ')} ${partModel} ${order.wireSteel} ${order.doNumbers.join(' ')}`;
     if (query && !searchable.toLowerCase().includes(query)) return [];
     return [{ order, partModel }];
   });
@@ -378,7 +380,7 @@ const rows = computed<ProductionTableRow[]>(() => {
 const form = reactive<ProductionInput>({
   productId: 0,
   poNumber: '',
-  customerId: null,
+  customerIds: [],
   wireSteel: '',
   pcsKg: 0,
   targetQuantity: undefined,
@@ -392,7 +394,7 @@ function resetForm() {
   Object.assign(form, {
     productId: 0,
     poNumber: '',
-    customerId: null,
+    customerIds: [],
     wireSteel: '',
     pcsKg: 0,
     targetQuantity: undefined,
@@ -418,13 +420,15 @@ async function openAddDialog() {
     formLoading.value = false;
   }
 }
-const handleCustomerSelection = async (value: number | string | null) => {
-  if (value !== createCustomerValue) return;
+const handleCustomerSelection = async (values: Array<number | string> | null) => {
+  const selected = values ?? [];
+  if (!selected.includes(createCustomerValue)) return;
   const name = customerSearch.value.trim();
+  form.customerIds = selected.filter((value): value is number => typeof value === 'number');
   creatingCustomer.value = true;
   try {
     const customer = await customerStore.createOrGet(name);
-    form.customerId = customer.id;
+    form.customerIds = [...new Set([...form.customerIds, customer.id])];
     customerSearch.value = customer.name;
   } catch (error) {
     Notify.create({
@@ -440,26 +444,44 @@ watch(
   () => form.productId,
   (productId) => {
     const options = formCustomerOptions.value;
-    if (!productId || !options.some((option) => option.value === form.customerId)) {
-      const value =
-        selectedProduct.value?.customerId ?? (options.length === 1 ? options[0]?.value : null);
-      form.customerId = typeof value === 'number' ? value : null;
+    if (!productId || !options.length) {
+      form.customerIds = [];
+      return;
     }
+    form.customerIds = form.customerIds.filter((id) =>
+      options.some((option) => option.value === id),
+    );
+    if (!form.customerIds.length && selectedProduct.value?.customerId)
+      form.customerIds = [selectedProduct.value.customerId];
   },
 );
-function openEditDialog(order: ProductionOrder) {
+async function openEditDialog(order: ProductionOrder) {
+  formLoading.value = true;
+  try {
+    await customerStore.load();
+  } catch (error) {
+    Notify.create({
+      type: 'negative',
+      message: error instanceof Error ? error.message : 'Data customer gagal dimuat.',
+      icon: 'error',
+    });
+    return;
+  } finally {
+    formLoading.value = false;
+  }
   editingId.value = order.id;
   Object.assign(form, {
     productId: order.productId,
     poNumber: order.poNumber,
-    customerId: order.customerId,
+    customerIds: [...order.customerIds],
     wireSteel: order.wireSteel,
     pcsKg: order.pcsKg,
     targetQuantity: order.targetQuantity,
     price: order.price,
     scheduleDelivery: order.scheduleDelivery,
   });
-  customerSearch.value = order.customer;
+  // Keep all customer options available so selected chips render their names.
+  customerSearch.value = '';
   dialogOpen.value = true;
 }
 function openDeleteDialog(order: ProductionOrder) {
@@ -498,12 +520,9 @@ async function saveOrder() {
   if (isSaving.value) return;
   isSaving.value = true;
   try {
-    const parsedCustomerId =
-      typeof form.customerId === 'number' ? form.customerId : Number(form.customerId);
-    const customerId =
-      Number.isInteger(parsedCustomerId) && parsedCustomerId > 0 ? parsedCustomerId : null;
-    if (editingId.value === null) await productionStore.addOrder({ ...form, customerId });
-    else await productionStore.updateOrder(editingId.value, { ...form, customerId });
+    if (!form.customerIds.length) throw new Error('Customer wajib dipilih');
+    if (editingId.value === null) await productionStore.addOrder({ ...form });
+    else await productionStore.updateOrder(editingId.value, { ...form });
     dialogOpen.value = false;
     Notify.create({ type: 'positive', message: 'PO berhasil disimpan.', icon: 'check_circle' });
   } catch (error) {

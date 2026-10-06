@@ -5,7 +5,7 @@ import { ProductionOrderRepository, type ProductionOrderFilters } from '../repos
 import type { Pool, PoolClient } from 'pg'
 export type ProductionOrderInput = {
   poNumber: string
-  customerId: number
+  customerIds: number[]
   productId: number
   wireSteel: string
   pcsPerKg: number
@@ -29,20 +29,16 @@ export class ProductionOrderService {
     return order
   }
   private async validate(input: ProductionOrderInput, customers = this.customers, products = this.products) {
-    if (!(await customers.findById(input.customerId)))
-      throw new AppError(400, 'INVALID_CUSTOMER', 'Customer was not found')
+    const customerResults = await Promise.all(input.customerIds.map((id) => customers.findById(id)))
+    if (customerResults.some((customer) => !customer))
+      throw new AppError(400, 'INVALID_CUSTOMER', 'One or more customers were not found')
     if (!(await products.findById(input.productId))) throw new AppError(400, 'INVALID_PRODUCT', 'Product was not found')
   }
   async create(input: ProductionOrderInput) {
     return this.withTransaction(async (client) => {
       const orders = new ProductionOrderRepository(client)
       await this.validate(input, new CustomerRepository(client), new ProductRepository(client))
-      try {
-        return await orders.create(input)
-      } catch (error) {
-        if (isUniqueViolation(error)) throw new AppError(409, 'PO_NUMBER_ALREADY_EXISTS', 'PO number already exists')
-        throw error
-      }
+      return orders.create(input)
     })
   }
   async update(id: number, input: ProductionOrderInput) {
@@ -51,12 +47,7 @@ export class ProductionOrderService {
       if (!(await orders.findById(id)))
         throw new AppError(404, 'PRODUCTION_ORDER_NOT_FOUND', 'Production order was not found')
       await this.validate(input, new CustomerRepository(client), new ProductRepository(client))
-      try {
-        return (await orders.update(id, input))!
-      } catch (error) {
-        if (isUniqueViolation(error)) throw new AppError(409, 'PO_NUMBER_ALREADY_EXISTS', 'PO number already exists')
-        throw error
-      }
+      return (await orders.update(id, input))!
     })
   }
   async delete(id: number) {
@@ -87,7 +78,4 @@ export class ProductionOrderService {
       client.release()
     }
   }
-}
-function isUniqueViolation(error: unknown): error is { code: string } {
-  return typeof error === 'object' && error !== null && 'code' in error && (error as { code: string }).code === '23505'
 }

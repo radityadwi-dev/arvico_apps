@@ -7,6 +7,8 @@ export interface ProductionOrder {
   poNumber: string;
   productId: number;
   customer: string;
+  customerNames: string[];
+  customerIds: number[];
   customerId: number;
   wireSteel: string;
   pcsKg: number;
@@ -31,7 +33,7 @@ export interface ProductionOrder {
 export type ProductionInput = {
   poNumber: string;
   productId: number;
-  customerId: number | null;
+  customerIds: number[];
   wireSteel: string;
   pcsKg: number;
   targetQuantity?: number | undefined;
@@ -44,6 +46,8 @@ type BackendOrder = {
   productId: number;
   customerId: number;
   customerName: string;
+  customerIds: number[];
+  customerNames: string[];
   wireSteel: string;
   pcsPerKg: number;
   targetQuantity: number;
@@ -70,6 +74,8 @@ const mapOrder = (o: BackendOrder): ProductionOrder => ({
   productId: o.productId,
   customerId: o.customerId,
   customer: o.customerName,
+  customerIds: o.customerIds ?? [o.customerId],
+  customerNames: o.customerNames ?? [o.customerName],
   wireSteel: o.wireSteel,
   pcsKg: o.pcsPerKg,
   targetQuantity: o.targetQuantity,
@@ -109,10 +115,10 @@ export const useProductionStore = defineStore('production', () => {
     if (!loaded) await load();
   }
   async function addOrder(input: ProductionInput) {
-    if (!input.customerId) throw new Error('Customer tidak ditemukan di server');
+    if (!input.customerIds.length) throw new Error('Customer tidak ditemukan di server');
     const created = await api.post<BackendOrder>('/api/production-orders', {
       poNumber: input.poNumber,
-      customerId: input.customerId,
+      customerIds: input.customerIds,
       productId: input.productId,
       wireSteel: input.wireSteel,
       pcsPerKg: input.pcsKg,
@@ -123,10 +129,10 @@ export const useProductionStore = defineStore('production', () => {
     orders.value.unshift(mapOrder(created));
   }
   async function updateOrder(id: number, input: ProductionInput) {
-    if (!input.customerId) throw new Error('Customer tidak ditemukan di server');
+    if (!input.customerIds.length) throw new Error('Customer tidak ditemukan di server');
     const updated = await api.put<BackendOrder>(`/api/production-orders/${id}`, {
       poNumber: input.poNumber,
-      customerId: input.customerId,
+      customerIds: input.customerIds,
       productId: input.productId,
       wireSteel: input.wireSteel,
       pcsPerKg: input.pcsKg,

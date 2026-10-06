@@ -7,6 +7,8 @@ type Row = {
   po_number: string
   customer_id: string
   customer_name: string
+  customer_ids: string[]
+  customer_names: string[]
   product_id: string
   sku: string
   product_name: string
@@ -33,7 +35,7 @@ type Row = {
     doNumber: string | null
   }>
 }
-const select = `po.id, po.po_number, po.customer_id, c.name AS customer_name, po.product_id, p.sku, p.name AS product_name, p.unit, ps.current_stock, po.wire_steel, po.pcs_per_kg, po.target_quantity, po.price, po.schedule_delivery, po.created_at, po.updated_at,
+const select = `po.id, po.po_number, po.customer_id, customer_data.customer_name, customer_data.customer_ids, customer_data.customer_names, po.product_id, p.sku, p.name AS product_name, p.unit, ps.current_stock, po.wire_steel, po.pcs_per_kg, po.target_quantity, po.price, po.schedule_delivery, po.created_at, po.updated_at,
   delivery.total_delivered,
   po.target_quantity - delivery.total_delivered AS remaining_quantity,
   CASE
@@ -47,7 +49,15 @@ const select = `po.id, po.po_number, po.customer_id, c.name AS customer_name, po
   COALESCE((SELECT json_agg(json_build_object('id', t.id, 'type', t.type, 'quantity', t.quantity, 'date', t.date, 'doNumber', t.do_number) ORDER BY t.date, t.id)
     FROM transactions t WHERE t.production_order_id = po.id), '[]'::json) AS transactions
   FROM production_orders po
-  JOIN customers c ON c.id = po.customer_id
+  JOIN LATERAL (
+    SELECT
+      array_agg(poc.customer_id ORDER BY poc.customer_id)::text[] AS customer_ids,
+      array_agg(c.name ORDER BY poc.customer_id)::text[] AS customer_names,
+      string_agg(c.name, ', ' ORDER BY poc.customer_id) AS customer_name
+    FROM production_order_customers poc
+    JOIN customers c ON c.id = poc.customer_id
+    WHERE poc.production_order_id = po.id
+  ) customer_data ON true
   JOIN products p ON p.id = po.product_id
   JOIN product_stock ps ON ps.product_id = p.id
   LEFT JOIN LATERAL (
@@ -60,8 +70,10 @@ const select = `po.id, po.po_number, po.customer_id, c.name AS customer_name, po
 const map = (row: Row): ProductionOrder => ({
   id: Number(row.id),
   poNumber: row.po_number,
-  customerId: Number(row.customer_id),
+  customerId: Number(row.customer_ids[0] ?? row.customer_id),
   customerName: row.customer_name,
+  customerIds: row.customer_ids.map(Number),
+  customerNames: row.customer_names,
   productId: Number(row.product_id),
   product: {
     id: Number(row.product_id),
@@ -93,7 +105,9 @@ export class ProductionOrderRepository {
     const values: unknown[] = []
     if (filters.customerId) {
       values.push(filters.customerId)
-      clauses.push(`po.customer_id = $${values.length}`)
+      clauses.push(
+        `EXISTS (SELECT 1 FROM production_order_customers poc_filter WHERE poc_filter.production_order_id = po.id AND poc_filter.customer_id = $${values.length})`,
+      )
     }
     if (filters.productId) {
       values.push(filters.productId)
@@ -102,7 +116,7 @@ export class ProductionOrderRepository {
     if (filters.search) {
       values.push(`%${filters.search}%`)
       clauses.push(
-        `(po.po_number ILIKE $${values.length} OR p.sku ILIKE $${values.length} OR p.name ILIKE $${values.length} OR c.name ILIKE $${values.length})`,
+        `(po.po_number ILIKE $${values.length} OR p.sku ILIKE $${values.length} OR p.name ILIKE $${values.length} OR EXISTS (SELECT 1 FROM production_order_customers poc_search JOIN customers c_search ON c_search.id = poc_search.customer_id WHERE poc_search.production_order_id = po.id AND c_search.name ILIKE $${values.length}))`,
       )
     }
     const result = await this.database.query<Row>(
@@ -124,7 +138,7 @@ export class ProductionOrderRepository {
   }
   async create(input: {
     poNumber: string
-    customerId: number
+    customerIds: number[]
     productId: number
     wireSteel: string
     pcsPerKg: number
@@ -136,7 +150,7 @@ export class ProductionOrderRepository {
       `INSERT INTO production_orders (po_number, customer_id, product_id, wire_steel, pcs_per_kg, target_quantity, price, schedule_delivery) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
       [
         input.poNumber,
-        input.customerId,
+        input.customerIds[0],
         input.productId,
         input.wireSteel,
         input.pcsPerKg,
@@ -147,6 +161,7 @@ export class ProductionOrderRepository {
     )
     const insertedId = result.rows[0]?.id
     if (!insertedId) throw new Error('Production order was inserted but no ID was returned')
+    await this.replaceCustomers(Number(insertedId), input.customerIds)
     const order = await this.findById(Number(insertedId))
     if (!order) throw new Error('Production order was inserted but could not be loaded')
     return order
@@ -155,7 +170,7 @@ export class ProductionOrderRepository {
     id: number,
     input: {
       poNumber: string
-      customerId: number
+      customerIds: number[]
       productId: number
       wireSteel: string
       pcsPerKg: number
@@ -169,7 +184,7 @@ export class ProductionOrderRepository {
       [
         id,
         input.poNumber,
-        input.customerId,
+        input.customerIds[0],
         input.productId,
         input.wireSteel,
         input.pcsPerKg,
@@ -178,7 +193,20 @@ export class ProductionOrderRepository {
         input.scheduleDelivery,
       ],
     )
-    return result.rows[0] ? map(result.rows[0]) : null
+    if (!result.rows[0]) return null
+    await this.replaceCustomers(id, input.customerIds)
+    const updated = await this.findById(id)
+    return updated
+  }
+
+  private async replaceCustomers(productionOrderId: number, customerIds: number[]) {
+    await this.database.query('DELETE FROM production_order_customers WHERE production_order_id = $1', [
+      productionOrderId,
+    ])
+    await this.database.query(
+      `INSERT INTO production_order_customers (production_order_id, customer_id) SELECT $1, unnest($2::bigint[]) ON CONFLICT DO NOTHING`,
+      [productionOrderId, customerIds],
+    )
   }
 
   async delete(id: number): Promise<'not_found' | 'has_transactions' | 'deleted'> {

@@ -28,6 +28,8 @@ export interface ProductionOrder {
   poNumber: string
   customerId: number
   customerName: string
+  customerIds: number[]
+  customerNames: string[]
   productId: number
   product: Pick<Product, 'id' | 'sku' | 'name' | 'unit' | 'currentStock'>
   wireSteel: string
