@@ -179,7 +179,7 @@
                   :disable="!form.productId || isSaving || creatingCustomer"
                   :hint="form.productId ? '' : 'Pilih Part / Model terlebih dahulu'"
                   :rules="[(value) => Boolean(value) || 'Customer wajib diisi']"
-                  @filter="customerSearch = $event"
+                  @filter="filterCustomers"
                   @update:model-value="handleCustomerSelection"
                 />
               </div>
@@ -302,13 +302,12 @@ const productOptions = computed(() =>
 const selectedProduct = computed(() => inventoryStore.product(form.productId));
 const formCustomerOptions = computed(() => {
   const query = customerSearch.value.trim().toLowerCase();
-  const available = customerStore.customers.filter((customer) =>
-    customer.name.toLowerCase().includes(query),
-  );
-  const options: Array<{ label: string; value: number | string }> = available.map((customer) => ({
-    label: customer.name,
-    value: customer.id,
-  }));
+  const options: Array<{ label: string; value: number | string }> = customerStore.customers
+    .map((customer) => ({
+      label: customer.customerCode ? `${customer.customerCode} — ${customer.name}` : customer.name,
+      value: customer.id,
+    }))
+    .filter((option) => option.label.toLowerCase().includes(query));
   if (query && !customerStore.customers.some((customer) => customer.name.toLowerCase() === query))
     options.push({
       label: `+ Tambah "${customerSearch.value.trim()}"`,
@@ -422,9 +421,11 @@ async function openAddDialog() {
 }
 const handleCustomerSelection = async (values: Array<number | string> | null) => {
   const selected = values ?? [];
+  form.customerIds = [
+    ...new Set(selected.filter((value): value is number => typeof value === 'number')),
+  ];
   if (!selected.includes(createCustomerValue)) return;
   const name = customerSearch.value.trim();
-  form.customerIds = selected.filter((value): value is number => typeof value === 'number');
   creatingCustomer.value = true;
   try {
     const customer = await customerStore.createOrGet(name);
@@ -440,6 +441,11 @@ const handleCustomerSelection = async (values: Array<number | string> | null) =>
     creatingCustomer.value = false;
   }
 };
+function filterCustomers(value: string, update: (callback: () => void) => void) {
+  update(() => {
+    customerSearch.value = value;
+  });
+}
 watch(
   () => form.productId,
   (productId) => {
