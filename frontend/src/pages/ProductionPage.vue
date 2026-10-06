@@ -175,8 +175,10 @@
                   :loading="customerStore.loading"
                   :disable="!form.productId || isSaving"
                   :hint="form.productId ? '' : 'Pilih Part / Model terlebih dahulu'"
-                  :rules="[(value) => Boolean(value) || 'Customer wajib diisi']"
-                  @update:model-value="logCustomerIdsUpdate"
+                  :rules="[
+                    (value) =>
+                      Array.isArray(value) && value.length > 0 ? true : 'Customer wajib diisi',
+                  ]"
                 />
               </div>
             </div>
@@ -402,36 +404,14 @@ async function openAddDialog() {
     formLoading.value = false;
   }
 }
-function logCustomerIdsUpdate(value: unknown) {
-  console.log('[Production Order] QSelect update:model-value', {
-    value,
-    isArray: Array.isArray(value),
-  });
-  queueMicrotask(() => {
-    console.log('[Production Order] form.customerIds after QSelect update', [...form.customerIds]);
-  });
-}
-watch(
-  () => [...form.customerIds],
-  (customerIds, previousCustomerIds) => {
-    console.log('[Production Order] form.customerIds changed', {
-      previous: previousCustomerIds,
-      current: customerIds,
-    });
-  },
-  { flush: 'sync' },
-);
 watch(
   () => form.productId,
   (productId) => {
-    if (!productId || !customerSelectOptions.value.length) {
+    if (!productId) {
       form.customerIds = [];
       return;
     }
-    form.customerIds = form.customerIds.filter((id) =>
-      customerSelectOptions.value.some((option) => option.value === id),
-    );
-    if (!form.customerIds.length && selectedProduct.value?.customerId)
+    if (form.customerIds.length === 0 && selectedProduct.value?.customerId)
       form.customerIds = [selectedProduct.value.customerId];
   },
 );
