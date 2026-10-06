@@ -172,15 +172,12 @@
                   multiple
                   use-chips
                   use-input
-                  fill-input
-                  hide-selected
                   input-debounce="0"
-                  :loading="customerStore.loading || creatingCustomer"
-                  :disable="!form.productId || isSaving || creatingCustomer"
+                  :loading="customerStore.loading"
+                  :disable="!form.productId || isSaving"
                   :hint="form.productId ? '' : 'Pilih Part / Model terlebih dahulu'"
                   :rules="[(value) => Boolean(value) || 'Customer wajib diisi']"
                   @filter="filterCustomers"
-                  @update:model-value="handleCustomerSelection"
                 />
               </div>
             </div>
@@ -284,8 +281,6 @@ const deleteTarget = ref<ProductionOrder | null>(null);
 const isDeleting = ref(false);
 const formLoading = ref(false);
 const customerSearch = ref('');
-const creatingCustomer = ref(false);
-const createCustomerValue = '__create_customer__';
 const statusOptions = ['OPEN', 'DELIVERED', 'OVER_DELIVERED'];
 const customerOptions = computed(() =>
   [...new Set(productionStore.orders.flatMap((order) => order.customerNames))].map((name) => ({
@@ -308,11 +303,6 @@ const formCustomerOptions = computed(() => {
       value: customer.id,
     }))
     .filter((option) => option.label.toLowerCase().includes(query));
-  if (query && !customerStore.customers.some((customer) => customer.name.toLowerCase() === query))
-    options.push({
-      label: `+ Tambah "${customerSearch.value.trim()}"`,
-      value: createCustomerValue,
-    });
   return options;
 });
 const filteredOrders = computed(() => {
@@ -419,28 +409,6 @@ async function openAddDialog() {
     formLoading.value = false;
   }
 }
-const handleCustomerSelection = async (values: Array<number | string> | null) => {
-  const selected = values ?? [];
-  form.customerIds = [
-    ...new Set(selected.filter((value): value is number => typeof value === 'number')),
-  ];
-  if (!selected.includes(createCustomerValue)) return;
-  const name = customerSearch.value.trim();
-  creatingCustomer.value = true;
-  try {
-    const customer = await customerStore.createOrGet(name);
-    form.customerIds = [...new Set([...form.customerIds, customer.id])];
-    customerSearch.value = customer.name;
-  } catch (error) {
-    Notify.create({
-      type: 'negative',
-      message: error instanceof Error ? error.message : 'Customer gagal dibuat.',
-      icon: 'error',
-    });
-  } finally {
-    creatingCustomer.value = false;
-  }
-};
 function filterCustomers(value: string, update: (callback: () => void) => void) {
   update(() => {
     customerSearch.value = value;
