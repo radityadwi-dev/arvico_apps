@@ -166,18 +166,17 @@
                   emit-value
                   map-options
                   label="Customer *"
-                  :options="formCustomerOptions"
+                  :options="customerSelectOptions"
                   option-label="label"
                   option-value="value"
                   multiple
                   use-chips
                   use-input
-                  input-debounce="0"
                   :loading="customerStore.loading"
                   :disable="!form.productId || isSaving"
                   :hint="form.productId ? '' : 'Pilih Part / Model terlebih dahulu'"
                   :rules="[(value) => Boolean(value) || 'Customer wajib diisi']"
-                  @filter="filterCustomers"
+                  @update:model-value="logCustomerIdsUpdate"
                 />
               </div>
             </div>
@@ -280,7 +279,6 @@ const deleteDialogOpen = ref(false);
 const deleteTarget = ref<ProductionOrder | null>(null);
 const isDeleting = ref(false);
 const formLoading = ref(false);
-const customerSearch = ref('');
 const statusOptions = ['OPEN', 'DELIVERED', 'OVER_DELIVERED'];
 const customerOptions = computed(() =>
   [...new Set(productionStore.orders.flatMap((order) => order.customerNames))].map((name) => ({
@@ -295,16 +293,12 @@ const productOptions = computed(() =>
   })),
 );
 const selectedProduct = computed(() => inventoryStore.product(form.productId));
-const formCustomerOptions = computed(() => {
-  const query = customerSearch.value.trim().toLowerCase();
-  const options: Array<{ label: string; value: number | string }> = customerStore.customers
-    .map((customer) => ({
-      label: customer.customerCode ? `${customer.customerCode} — ${customer.name}` : customer.name,
-      value: customer.id,
-    }))
-    .filter((option) => option.label.toLowerCase().includes(query));
-  return options;
-});
+const customerSelectOptions = computed(() =>
+  customerStore.customers.map((customer) => ({
+    label: customer.customerCode ? `${customer.customerCode} — ${customer.name}` : customer.name,
+    value: customer.id,
+  })),
+);
 const filteredOrders = computed(() => {
   const query = search.value.trim().toLowerCase();
   return productionStore.orders.flatMap((order) => {
@@ -397,7 +391,6 @@ async function openAddDialog() {
   formLoading.value = true;
   try {
     await Promise.all([inventoryStore.loadProducts(), customerStore.load()]);
-    customerSearch.value = '';
     dialogOpen.value = true;
   } catch (error) {
     Notify.create({
@@ -409,21 +402,34 @@ async function openAddDialog() {
     formLoading.value = false;
   }
 }
-function filterCustomers(value: string, update: (callback: () => void) => void) {
-  update(() => {
-    customerSearch.value = value;
+function logCustomerIdsUpdate(value: unknown) {
+  console.log('[Production Order] QSelect update:model-value', {
+    value,
+    isArray: Array.isArray(value),
+  });
+  queueMicrotask(() => {
+    console.log('[Production Order] form.customerIds after QSelect update', [...form.customerIds]);
   });
 }
 watch(
+  () => [...form.customerIds],
+  (customerIds, previousCustomerIds) => {
+    console.log('[Production Order] form.customerIds changed', {
+      previous: previousCustomerIds,
+      current: customerIds,
+    });
+  },
+  { flush: 'sync' },
+);
+watch(
   () => form.productId,
   (productId) => {
-    const options = formCustomerOptions.value;
-    if (!productId || !options.length) {
+    if (!productId || !customerSelectOptions.value.length) {
       form.customerIds = [];
       return;
     }
     form.customerIds = form.customerIds.filter((id) =>
-      options.some((option) => option.value === id),
+      customerSelectOptions.value.some((option) => option.value === id),
     );
     if (!form.customerIds.length && selectedProduct.value?.customerId)
       form.customerIds = [selectedProduct.value.customerId];
@@ -454,8 +460,6 @@ async function openEditDialog(order: ProductionOrder) {
     price: order.price,
     scheduleDelivery: order.scheduleDelivery,
   });
-  // Keep all customer options available so selected chips render their names.
-  customerSearch.value = '';
   dialogOpen.value = true;
 }
 function openDeleteDialog(order: ProductionOrder) {
