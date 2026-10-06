@@ -146,8 +146,14 @@
               outlined
               emit-value
               map-options
+              use-input
+              input-debounce="0"
               label="Part / Model *"
-              :options="productOptions"
+              placeholder="Cari SKU atau nama product..."
+              :options="visibleProductOptions"
+              option-label="label"
+              option-value="value"
+              @filter="filterProducts"
               :rules="[(value) => Boolean(value) || 'Part / Model wajib diisi']" />
             <div class="row q-col-gutter-md">
               <div class="col-12 col-md-6">
@@ -161,7 +167,7 @@
               </div>
               <div class="col-12 col-md-6">
                 <q-select
-                  v-model="form.customerIds"
+                  v-model="form.customerId"
                   outlined
                   emit-value
                   map-options
@@ -169,16 +175,11 @@
                   :options="customerSelectOptions"
                   option-label="label"
                   option-value="value"
-                  multiple
-                  use-chips
                   use-input
                   :loading="customerStore.loading"
                   :disable="!form.productId || isSaving"
                   :hint="form.productId ? '' : 'Pilih Part / Model terlebih dahulu'"
-                  :rules="[
-                    (value) =>
-                      Array.isArray(value) && value.length > 0 ? true : 'Customer wajib diisi',
-                  ]"
+                  :rules="[(value) => Boolean(value) || 'Customer wajib diisi']"
                 />
               </div>
             </div>
@@ -268,6 +269,11 @@ type ProductionTableRow = {
   amount: number | null;
   [key: string]: unknown;
 };
+type ProductionForm = Omit<ProductionInput, 'customerIds' | 'productId'> & {
+  productId: number | null;
+  customerId: number | null;
+};
+type SelectOption = { label: string; value: number };
 const inventoryStore = useInventoryStore();
 const customerStore = useCustomerStore();
 const productionStore = useProductionStore();
@@ -288,19 +294,37 @@ const customerOptions = computed(() =>
     value: name,
   })),
 );
-const productOptions = computed(() =>
+const productOptions = computed<SelectOption[]>(() =>
   inventoryStore.products.map((product) => ({
-    label: product.sku || product.name,
+    label: product.sku ? `${product.sku} — ${product.name}` : product.name,
     value: product.id,
   })),
 );
-const selectedProduct = computed(() => inventoryStore.product(form.productId));
+const visibleProductOptions = ref<SelectOption[]>([]);
+watch(
+  productOptions,
+  (options) => {
+    visibleProductOptions.value = options;
+  },
+  { immediate: true },
+);
+const selectedProduct = computed(() =>
+  form.productId === null ? undefined : inventoryStore.product(form.productId),
+);
 const customerSelectOptions = computed(() =>
   customerStore.customers.map((customer) => ({
     label: customer.customerCode ? `${customer.customerCode} — ${customer.name}` : customer.name,
     value: customer.id,
   })),
 );
+function filterProducts(value: string, update: (callback: () => void) => void) {
+  update(() => {
+    const needle = value.trim().toLowerCase();
+    visibleProductOptions.value = needle
+      ? productOptions.value.filter((option) => option.label.toLowerCase().includes(needle))
+      : productOptions.value;
+  });
+}
 const filteredOrders = computed(() => {
   const query = search.value.trim().toLowerCase();
   return productionStore.orders.flatMap((order) => {
@@ -362,10 +386,10 @@ const rows = computed<ProductionTableRow[]>(() => {
     };
   });
 });
-const form = reactive<ProductionInput>({
-  productId: 0,
+const form = reactive<ProductionForm>({
+  productId: null,
   poNumber: '',
-  customerIds: [],
+  customerId: null,
   wireSteel: '',
   pcsKg: 0,
   targetQuantity: undefined,
@@ -377,9 +401,9 @@ const nonNegative = (value: number | null) =>
   value === null || (Number.isFinite(value) && value >= 0) || 'Price tidak boleh negatif';
 function resetForm() {
   Object.assign(form, {
-    productId: 0,
+    productId: null,
     poNumber: '',
-    customerIds: [],
+    customerId: null,
     wireSteel: '',
     pcsKg: 0,
     targetQuantity: undefined,
@@ -407,12 +431,12 @@ async function openAddDialog() {
 watch(
   () => form.productId,
   (productId) => {
-    if (!productId) {
-      form.customerIds = [];
+    if (productId === null) {
+      form.customerId = null;
       return;
     }
-    if (form.customerIds.length === 0 && selectedProduct.value?.customerId)
-      form.customerIds = [selectedProduct.value.customerId];
+    if (form.customerId === null && selectedProduct.value?.customerId)
+      form.customerId = selectedProduct.value.customerId;
   },
 );
 async function openEditDialog(order: ProductionOrder) {
@@ -433,7 +457,7 @@ async function openEditDialog(order: ProductionOrder) {
   Object.assign(form, {
     productId: order.productId,
     poNumber: order.poNumber,
-    customerIds: [...order.customerIds],
+    customerId: order.customerId ?? order.customerIds[0] ?? null,
     wireSteel: order.wireSteel,
     pcsKg: order.pcsKg,
     targetQuantity: order.targetQuantity,
@@ -478,9 +502,16 @@ async function saveOrder() {
   if (isSaving.value) return;
   isSaving.value = true;
   try {
-    if (!form.customerIds.length) throw new Error('Customer wajib dipilih');
-    if (editingId.value === null) await productionStore.addOrder({ ...form });
-    else await productionStore.updateOrder(editingId.value, { ...form });
+    if (form.productId === null) throw new Error('Part / Model wajib dipilih');
+    if (form.customerId === null) throw new Error('Customer wajib dipilih');
+    const { customerId, productId, ...orderFields } = form;
+    const input: ProductionInput = {
+      ...orderFields,
+      productId,
+      customerIds: [customerId],
+    };
+    if (editingId.value === null) await productionStore.addOrder(input);
+    else await productionStore.updateOrder(editingId.value, input);
     dialogOpen.value = false;
     Notify.create({ type: 'positive', message: 'PO berhasil disimpan.', icon: 'check_circle' });
   } catch (error) {

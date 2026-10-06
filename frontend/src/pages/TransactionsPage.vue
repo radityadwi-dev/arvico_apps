@@ -134,10 +134,10 @@ const productContext = computed(() =>
 );
 const rows = computed(() =>
   store.transactions
-    .filter(
-      (t) =>
-        isTransactionVisibleToday(t.createdAt, currentTime.value) &&
-        (productId.value === null || t.productId === productId.value),
+    .filter((t) =>
+      productId.value === null
+        ? isTransactionVisibleToday(t.createdAt, currentTime.value)
+        : t.productId === productId.value,
     )
     .map((t) => ({ ...t, product: store.product(t.productId)?.name ?? 'Unknown' })),
 );
