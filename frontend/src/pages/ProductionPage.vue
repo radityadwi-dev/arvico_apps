@@ -157,12 +157,18 @@
               :rules="[(value) => Boolean(value) || 'Part / Model wajib diisi']" />
             <div class="row q-col-gutter-md">
               <div class="col-12 col-md-6">
-                <q-input
+                <q-select
                   v-model="form.poNumber"
                   outlined
+                  use-input
+                  input-debounce="0"
+                  new-value-mode="add-unique"
                   label="No. PO *"
-                  hint="Nomor PO customer"
+                  hint="Pilih PO lama atau ketik PO baru"
+                  :options="visiblePoOptions"
                   :rules="[required]"
+                  @filter="filterPoNumbers"
+                  @new-value="handleNewPoNumber"
                 />
               </div>
               <div class="col-12 col-md-6">
@@ -317,6 +323,26 @@ const customerSelectOptions = computed(() =>
     value: customer.id,
   })),
 );
+const poOptions = computed(() => {
+  if (form.customerId === null) return [];
+
+  return [
+    ...new Set(
+      productionStore.orders
+        .filter((order) => order.customerId === form.customerId)
+        .map((order) => order.poNumber)
+        .filter((poNumber) => Boolean(poNumber.trim())),
+    ),
+  ];
+});
+const visiblePoOptions = ref<string[]>([]);
+watch(
+  poOptions,
+  (options) => {
+    visiblePoOptions.value = options;
+  },
+  { immediate: true },
+);
 function filterProducts(value: string, update: (callback: () => void) => void) {
   update(() => {
     const needle = value.trim().toLowerCase();
@@ -324,6 +350,22 @@ function filterProducts(value: string, update: (callback: () => void) => void) {
       ? productOptions.value.filter((option) => option.label.toLowerCase().includes(needle))
       : productOptions.value;
   });
+}
+function filterPoNumbers(value: string, update: (callback: () => void) => void) {
+  update(() => {
+    const needle = value.trim().toLowerCase();
+    visiblePoOptions.value = needle
+      ? poOptions.value.filter((poNumber) => poNumber.toLowerCase().includes(needle))
+      : poOptions.value;
+  });
+}
+function handleNewPoNumber(
+  value: string,
+  done: (value?: string, mode?: 'add' | 'add-unique' | 'toggle') => void,
+) {
+  const poNumber = value.trim();
+  if (poNumber) done(poNumber, 'add-unique');
+  else done();
 }
 const filteredOrders = computed(() => {
   const query = search.value.trim().toLowerCase();
@@ -416,7 +458,11 @@ async function openAddDialog() {
   resetForm();
   formLoading.value = true;
   try {
-    await Promise.all([inventoryStore.loadProducts(), customerStore.load()]);
+    await Promise.all([
+      inventoryStore.loadProducts(),
+      customerStore.load(),
+      productionStore.ensureLoaded(),
+    ]);
     dialogOpen.value = true;
   } catch (error) {
     Notify.create({
@@ -439,10 +485,17 @@ watch(
       form.customerId = selectedProduct.value.customerId;
   },
 );
+watch(
+  () => form.customerId,
+  (customerId, previousCustomerId) => {
+    if (customerId === previousCustomerId || previousCustomerId === undefined) return;
+    if (!poOptions.value.includes(form.poNumber)) form.poNumber = '';
+  },
+);
 async function openEditDialog(order: ProductionOrder) {
   formLoading.value = true;
   try {
-    await customerStore.load();
+    await Promise.all([customerStore.load(), productionStore.ensureLoaded()]);
   } catch (error) {
     Notify.create({
       type: 'negative',
