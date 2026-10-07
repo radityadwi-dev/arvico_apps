@@ -12,3 +12,14 @@ export function optionalPositiveInteger(value: unknown, name: string) {
     throw new AppError(400, 'INVALID_QUERY', `${name} must be a positive integer`)
   return parsed
 }
+
+export function optionalIsoDate(value: unknown, name: string) {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    throw new AppError(400, 'INVALID_QUERY', `${name} must use YYYY-MM-DD format`)
+  const [year, month, day] = value.split('-').map(Number)
+  const parsed = new Date(Date.UTC(year, month - 1, day))
+  if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day)
+    throw new AppError(400, 'INVALID_QUERY', `${name} must be a valid date`)
+  return value
+}

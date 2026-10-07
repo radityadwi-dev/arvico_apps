@@ -4,6 +4,7 @@ import { api } from '@/services/api';
 
 export interface ProductionOrder {
   id: number;
+  createdAt: string;
   poNumber: string;
   productId: number;
   customer: string;
@@ -42,6 +43,7 @@ export type ProductionInput = {
 };
 type BackendOrder = {
   id: number;
+  createdAt: string;
   poNumber: string;
   productId: number;
   customerId: number;
@@ -70,6 +72,7 @@ type BackendOrder = {
 };
 const mapOrder = (o: BackendOrder): ProductionOrder => ({
   id: o.id,
+  createdAt: o.createdAt,
   poNumber: o.poNumber,
   productId: o.productId,
   customerId: o.customerId,

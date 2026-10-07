@@ -165,7 +165,7 @@
                   new-value-mode="add-unique"
                   label="No. PO *"
                   hint="Pilih PO lama atau ketik PO baru"
-                  :options="visiblePoOptions"
+                  :options="filteredPoOptions"
                   :rules="[required]"
                   @filter="filterPoNumbers"
                   @new-value="handleNewPoNumber"
@@ -294,6 +294,16 @@ const deleteTarget = ref<ProductionOrder | null>(null);
 const isDeleting = ref(false);
 const formLoading = ref(false);
 const statusOptions = ['OPEN', 'DELIVERED', 'OVER_DELIVERED'];
+const form = reactive<ProductionForm>({
+  productId: null,
+  poNumber: '',
+  customerId: null,
+  wireSteel: '',
+  pcsKg: 0,
+  targetQuantity: undefined,
+  price: null,
+  scheduleDelivery: null,
+});
 const customerOptions = computed(() =>
   [...new Set(productionStore.orders.flatMap((order) => order.customerNames))].map((name) => ({
     label: name,
@@ -324,39 +334,29 @@ const customerSelectOptions = computed(() =>
   })),
 );
 const poOptions = computed(() => {
-  if (form.customerId === null) return [];
+  if (form.productId === null || form.customerId === null) return [];
 
   return [
     ...new Set(
       productionStore.orders
-        .filter((order) => order.customerId === form.customerId)
-        .map((order) => order.poNumber)
-        .filter((poNumber) => Boolean(poNumber.trim())),
+        .filter(
+          (order) => order.productId === form.productId && order.customerId === form.customerId,
+        )
+        .map((order) => order.poNumber?.trim())
+        .filter((poNumber): poNumber is string => Boolean(poNumber)),
     ),
   ];
 });
-const visiblePoOptions = ref<string[]>([]);
-watch(
-  poOptions,
-  (options) => {
-    visiblePoOptions.value = options;
-  },
-  { immediate: true },
-);
-function filterProducts(value: string, update: (callback: () => void) => void) {
-  update(() => {
-    const needle = value.trim().toLowerCase();
-    visibleProductOptions.value = needle
-      ? productOptions.value.filter((option) => option.label.toLowerCase().includes(needle))
-      : productOptions.value;
-  });
-}
+const poSearch = ref('');
+const filteredPoOptions = computed(() => {
+  const needle = poSearch.value.trim().toLowerCase();
+  return needle
+    ? poOptions.value.filter((poNumber) => poNumber.toLowerCase().includes(needle))
+    : poOptions.value;
+});
 function filterPoNumbers(value: string, update: (callback: () => void) => void) {
   update(() => {
-    const needle = value.trim().toLowerCase();
-    visiblePoOptions.value = needle
-      ? poOptions.value.filter((poNumber) => poNumber.toLowerCase().includes(needle))
-      : poOptions.value;
+    poSearch.value = value;
   });
 }
 function handleNewPoNumber(
@@ -366,6 +366,27 @@ function handleNewPoNumber(
   const poNumber = value.trim();
   if (poNumber) done(poNumber, 'add-unique');
   else done();
+}
+function resetInvalidPoNumber() {
+  const poNumber = form.poNumber.trim();
+  if (!poNumber) return;
+  form.poNumber = poOptions.value.includes(poNumber) ? poNumber : '';
+}
+watch(
+  () => form.customerId,
+  (customerId, previousCustomerId) => {
+    if (customerId === previousCustomerId || previousCustomerId === undefined) return;
+    poSearch.value = '';
+    resetInvalidPoNumber();
+  },
+);
+function filterProducts(value: string, update: (callback: () => void) => void) {
+  update(() => {
+    const needle = value.trim().toLowerCase();
+    visibleProductOptions.value = needle
+      ? productOptions.value.filter((option) => option.label.toLowerCase().includes(needle))
+      : productOptions.value;
+  });
 }
 const filteredOrders = computed(() => {
   const query = search.value.trim().toLowerCase();
@@ -428,16 +449,6 @@ const rows = computed<ProductionTableRow[]>(() => {
     };
   });
 });
-const form = reactive<ProductionForm>({
-  productId: null,
-  poNumber: '',
-  customerId: null,
-  wireSteel: '',
-  pcsKg: 0,
-  targetQuantity: undefined,
-  price: null,
-  scheduleDelivery: null,
-});
 const required = (value: string) => Boolean(value?.trim()) || 'Wajib diisi';
 const nonNegative = (value: number | null) =>
   value === null || (Number.isFinite(value) && value >= 0) || 'Price tidak boleh negatif';
@@ -477,19 +488,14 @@ async function openAddDialog() {
 watch(
   () => form.productId,
   (productId) => {
+    poSearch.value = '';
     if (productId === null) {
       form.customerId = null;
       return;
     }
     if (form.customerId === null && selectedProduct.value?.customerId)
       form.customerId = selectedProduct.value.customerId;
-  },
-);
-watch(
-  () => form.customerId,
-  (customerId, previousCustomerId) => {
-    if (customerId === previousCustomerId || previousCustomerId === undefined) return;
-    if (!poOptions.value.includes(form.poNumber)) form.poNumber = '';
+    resetInvalidPoNumber();
   },
 );
 async function openEditDialog(order: ProductionOrder) {

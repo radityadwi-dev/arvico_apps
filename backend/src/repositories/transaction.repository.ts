@@ -28,12 +28,26 @@ const map = (row: Row): StockTransaction => ({
 })
 export class TransactionRepository {
   constructor(private readonly database: Queryable) {}
-  async list(productId?: number): Promise<ListResult<StockTransaction>> {
-    const result = await this.database.query<Row>(
-      `SELECT ${select} FROM transactions${productId ? ' WHERE product_id = $1' : ''} ORDER BY date DESC, id DESC`,
-      productId ? [productId] : [],
+  async list(filters: TransactionFilters = {}): Promise<ListResult<StockTransaction>> {
+    const { where, values } = buildFilters(filters)
+    const countResult = await this.database.query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM transactions t JOIN products p ON p.id = t.product_id${where}`,
+      values,
     )
-    return { data: result.rows.map(map), total: result.rowCount ?? 0 }
+    const queryValues = [...values]
+    const pagination = filters.page !== undefined || filters.limit !== undefined
+    let paginationClause = ''
+    if (pagination) {
+      const limit = filters.limit ?? 10
+      const offset = ((filters.page ?? 1) - 1) * limit
+      queryValues.push(limit, offset)
+      paginationClause = ` LIMIT $${queryValues.length - 1} OFFSET $${queryValues.length}`
+    }
+    const result = await this.database.query<Row>(
+      `SELECT ${select} FROM transactions t${where} ORDER BY t.date DESC, t.id DESC${paginationClause}`,
+      queryValues,
+    )
+    return { data: result.rows.map(map), total: Number(countResult.rows[0]?.count ?? 0) }
   }
   async findById(id: number): Promise<StockTransaction | null> {
     const result = await this.database.query<Row>(`SELECT ${select} FROM transactions WHERE id = $1`, [id])
@@ -69,4 +83,38 @@ export class TransactionRepository {
     const result = await this.database.query<Row>(`DELETE FROM transactions WHERE id = $1 RETURNING ${select}`, [id])
     return result.rows[0] ? map(result.rows[0]) : null
   }
+}
+
+export type TransactionFilters = {
+  productId?: number
+  date?: string
+  search?: string
+  page?: number
+  limit?: number
+}
+
+function buildFilters(filters: TransactionFilters) {
+  const clauses: string[] = []
+  const values: unknown[] = []
+  if (filters.productId !== undefined) {
+    values.push(filters.productId)
+    clauses.push(`t.product_id = $${values.length}`)
+  }
+  if (filters.date !== undefined) {
+    values.push(filters.date)
+    const parameter = `$${values.length}`
+    // `t.date` is the date entered on the transaction form. `created_at` and
+    // `updated_at` are record metadata and must not affect this filter.
+    clauses.push(
+      `(t.date >= (${parameter}::date AT TIME ZONE 'Asia/Jakarta') AND t.date < ((${parameter}::date + 1) AT TIME ZONE 'Asia/Jakarta'))`,
+    )
+  }
+  if (filters.search !== undefined) {
+    values.push(`%${filters.search}%`)
+    const parameter = `$${values.length}`
+    clauses.push(
+      `(p.name ILIKE ${parameter} OR p.sku ILIKE ${parameter} OR t.do_number ILIKE ${parameter} OR t.note ILIKE ${parameter})`,
+    )
+  }
+  return { where: clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '', values }
 }

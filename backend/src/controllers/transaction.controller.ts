@@ -1,12 +1,24 @@
 import type { RequestHandler } from 'express'
+import { AppError } from '../middleware/errorHandler'
 import type { TransactionService } from '../services/transaction.service'
 import { transactionSchema } from '../validators/domain'
-import { optionalPositiveInteger, requiredId } from './http'
+import { optionalIsoDate, optionalPositiveInteger, requiredId } from './http'
 export class TransactionController {
   constructor(private readonly service: TransactionService) {}
   list: RequestHandler = async (req, res, next) => {
     try {
-      const result = await this.service.list(optionalPositiveInteger(req.query.productId, 'productId'))
+      const search =
+        typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 100) || undefined : undefined
+      const limit = optionalPositiveInteger(req.query.limit, 'limit')
+      if (limit !== undefined && limit > 100)
+        throw new AppError(400, 'INVALID_QUERY', 'limit must not be greater than 100')
+      const result = await this.service.list({
+        productId: optionalPositiveInteger(req.query.productId, 'productId'),
+        date: optionalIsoDate(req.query.date, 'date'),
+        search,
+        page: optionalPositiveInteger(req.query.page, 'page'),
+        limit,
+      })
       res.json({ success: true, data: result.data, meta: { total: result.total } })
     } catch (error) {
       next(error)

@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from 'pg'
 import { AppError } from '../middleware/errorHandler'
 import { ProductRepository } from '../repositories/product.repository'
 import { ProductionOrderRepository } from '../repositories/production-order.repository'
-import { TransactionRepository } from '../repositories/transaction.repository'
+import { TransactionRepository, type TransactionFilters } from '../repositories/transaction.repository'
 import type { StockTransaction, TransactionType } from '../types/domain'
 
 export type TransactionInput = {
@@ -21,8 +21,8 @@ export class TransactionService {
     private readonly orders: ProductionOrderRepository,
     private readonly transactions: TransactionRepository,
   ) {}
-  list(productId?: number) {
-    return this.transactions.list(productId)
+  list(filters: TransactionFilters = {}) {
+    return this.transactions.list(filters)
   }
   async get(id: number) {
     const transaction = await this.transactions.findById(id)

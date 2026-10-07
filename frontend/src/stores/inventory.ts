@@ -3,10 +3,9 @@ import { defineStore } from 'pinia';
 import { api } from '@/services/api';
 import type { Product, Transaction } from '@/types/domain';
 
-type ProductResponse = Omit<
-  Product,
-  'category' | 'minStock' | 'price' | 'stock'
-> & { currentStock: number };
+type ProductResponse = Omit<Product, 'category' | 'minStock' | 'price' | 'stock'> & {
+  currentStock: number;
+};
 const mapProduct = (value: ProductResponse): Product => ({
   ...value,
   category: '',
@@ -20,9 +19,11 @@ export const useInventoryStore = defineStore('inventory', () => {
   const products = ref<Product[]>([]);
   const transactions = ref<Transaction[]>([]);
   const loading = ref(false);
+  const transactionHistoryLoading = ref(false);
   const error = ref<string | null>(null);
   let productsLoaded = false;
   let transactionsLoaded = false;
+  let transactionHistoryRequestId = 0;
   async function loadProducts(force = false) {
     if (productsLoaded && !force) return;
     loading.value = true;
@@ -37,6 +38,28 @@ export const useInventoryStore = defineStore('inventory', () => {
     if (transactionsLoaded && !force) return;
     transactions.value = await api.get<Transaction[]>('/api/transactions');
     transactionsLoaded = true;
+  }
+  async function loadTransactionHistory(filters: {
+    productId?: number | undefined;
+    date?: string | undefined;
+    search?: string | undefined;
+    page: number;
+    limit: number;
+  }) {
+    const query = new URLSearchParams({
+      page: String(filters.page),
+      limit: String(filters.limit),
+    });
+    if (filters.productId !== undefined) query.set('productId', String(filters.productId));
+    if (filters.date) query.set('date', filters.date);
+    if (filters.search?.trim()) query.set('search', filters.search.trim());
+    const requestId = ++transactionHistoryRequestId;
+    transactionHistoryLoading.value = true;
+    try {
+      return await api.getWithMeta<Transaction[]>(`/api/transactions?${query.toString()}`);
+    } finally {
+      if (requestId === transactionHistoryRequestId) transactionHistoryLoading.value = false;
+    }
   }
   async function load() {
     if (loading.value) return;
@@ -172,10 +195,12 @@ export const useInventoryStore = defineStore('inventory', () => {
     outOfStockProducts,
     recentTransactions,
     loading,
+    transactionHistoryLoading,
     error,
     load,
     loadProducts,
     loadTransactions,
+    loadTransactionHistory,
     ensureLoaded,
     addProduct,
     updateProduct,
