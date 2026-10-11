@@ -148,6 +148,7 @@ import { Notify } from 'quasar';
 import { useRoute } from 'vue-router';
 import { useInventoryStore } from '@/stores/inventory';
 import type { Transaction } from '@/types/domain';
+import { isTransactionVisibleToday } from '@/utils/transaction-display';
 const store = useInventoryStore();
 const deleteDialogOpen = ref(false);
 const deleteTarget = ref<Transaction | null>(null);
@@ -156,9 +157,11 @@ const route = useRoute();
 const search = ref('');
 const selectedDate = ref<string | null>(null);
 const historyTransactions = ref<Transaction[]>([]);
+const currentTime = ref(new Date());
 const totalRows = ref(0);
 const pagination = ref({ page: 1, rowsPerPage: 10, rowsNumber: 0 });
 let filterTimer: ReturnType<typeof setTimeout> | undefined;
+let clockTimer: ReturnType<typeof setInterval> | undefined;
 let historyRequestId = 0;
 const productId = computed(() => {
   const value = route.query.productId;
@@ -169,10 +172,15 @@ const productContext = computed(() =>
   productId.value === null ? undefined : store.product(productId.value),
 );
 const rows = computed(() =>
-  historyTransactions.value.map((t) => ({
-    ...t,
-    product: store.product(t.productId)?.name ?? 'Unknown',
-  })),
+  historyTransactions.value.map((t) => {
+    const showDetails = isTransactionVisibleToday(t.createdAt, currentTime.value);
+    return {
+      ...t,
+      product: store.product(t.productId)?.name ?? 'Unknown',
+      doNumber: showDetails ? t.doNumber : null,
+      note: showDetails ? t.note : null,
+    };
+  }),
 );
 const emptyStateMessage = computed(() => {
   if (selectedDate.value) return 'Tidak ada transaksi pada tanggal ini.';
@@ -197,9 +205,13 @@ const columns = [
 onMounted(() => {
   void store.loadProducts();
   void loadHistory();
+  clockTimer = setInterval(() => {
+    currentTime.value = new Date();
+  }, 60_000);
 });
 onUnmounted(() => {
   if (filterTimer) clearTimeout(filterTimer);
+  if (clockTimer) clearInterval(clockTimer);
 });
 watch(productId, () => {
   pagination.value = { ...pagination.value, page: 1 };

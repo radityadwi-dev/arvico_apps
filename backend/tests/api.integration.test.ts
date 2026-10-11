@@ -346,6 +346,7 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
       ['2026-10-05T17:00:00.000Z', '2026-10-07T12:01:00.000Z', 'WIB-DO-NEXT', 'Next day in WIB'],
       ['2026-10-05T16:59:59.999Z', '2026-10-05T12:00:00.000Z', 'WIB-DO-END', 'Boundary end'],
       ['2026-10-05T17:00:00.000Z', '2026-10-05T12:01:00.000Z', 'WIB-DO-NEXT-CREATED', 'Next day created earlier'],
+      ['2026-10-06T00:00:00.000Z', '2026-10-05T12:02:00.000Z', 'UTC-DO-NEXT-DAY', 'UTC next day'],
     ] as const) {
       const boundaryTransaction = await request(server, 'POST', '/api/transactions', {
         productId: product.body.data.id,
@@ -371,10 +372,16 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
     const dateFilteredSecondPage = await request(server, 'GET', '/api/transactions?date=2026-10-05&page=2&limit=1')
     assert.equal(dateFilteredSecondPage.body.meta?.total, 2)
     assert.equal(dateFilteredSecondPage.body.data.length, 1)
+    const utcNextDayFiltered = await request(
+      server,
+      'GET',
+      '/api/transactions?date=2026-10-05&search=UTC-DO-NEXT-DAY&limit=10&page=1',
+    )
+    assert.equal(utcNextDayFiltered.body.meta?.total, 0)
     const doSearch = await request(server, 'GET', '/api/transactions?search=WIB-DO-END')
     assert.equal(doSearch.body.meta?.total, 1)
     const productSearch = await request(server, 'GET', '/api/transactions?search=Model%201')
-    assert.equal(productSearch.body.meta?.total, 6)
+    assert.equal(productSearch.body.meta?.total, 7)
     const noteSearch = await request(server, 'GET', '/api/transactions?search=Boundary%20start')
     assert.equal(noteSearch.body.meta?.total, 1)
     const combinedFilter = await request(

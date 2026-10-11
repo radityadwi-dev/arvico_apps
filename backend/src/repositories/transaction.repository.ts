@@ -103,10 +103,12 @@ function buildFilters(filters: TransactionFilters) {
   if (filters.date !== undefined) {
     values.push(filters.date)
     const parameter = `$${values.length}`
-    // `t.date` is the date entered on the transaction form. `created_at` and
-    // `updated_at` are record metadata and must not affect this filter.
+    // The transaction form sends a calendar date (YYYY-MM-DD). The API parses
+    // that date as UTC midnight and stores it in the timestamptz column, so
+    // filter the same UTC calendar day. `created_at` and `updated_at` are
+    // record metadata and must not affect this filter.
     clauses.push(
-      `(t.date >= (${parameter}::date AT TIME ZONE 'Asia/Jakarta') AND t.date < ((${parameter}::date + 1) AT TIME ZONE 'Asia/Jakarta'))`,
+      `(t.date >= (${parameter}::date AT TIME ZONE 'UTC') AND t.date < ((${parameter}::date + 1) AT TIME ZONE 'UTC'))`,
     )
   }
   if (filters.search !== undefined) {

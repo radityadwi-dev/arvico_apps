@@ -289,6 +289,7 @@ const search = ref('');
 const dialogOpen = ref(false);
 const editingId = ref<number | null>(null);
 const isSaving = ref(false);
+const isInitializingForm = ref(false);
 const deleteDialogOpen = ref(false);
 const deleteTarget = ref<ProductionOrder | null>(null);
 const isDeleting = ref(false);
@@ -367,19 +368,6 @@ function handleNewPoNumber(
   if (poNumber) done(poNumber, 'add-unique');
   else done();
 }
-function resetInvalidPoNumber() {
-  const poNumber = form.poNumber.trim();
-  if (!poNumber) return;
-  form.poNumber = poOptions.value.includes(poNumber) ? poNumber : '';
-}
-watch(
-  () => form.customerId,
-  (customerId, previousCustomerId) => {
-    if (customerId === previousCustomerId || previousCustomerId === undefined) return;
-    poSearch.value = '';
-    resetInvalidPoNumber();
-  },
-);
 function filterProducts(value: string, update: (callback: () => void) => void) {
   update(() => {
     const needle = value.trim().toLowerCase();
@@ -453,6 +441,7 @@ const required = (value: string) => Boolean(value?.trim()) || 'Wajib diisi';
 const nonNegative = (value: number | null) =>
   value === null || (Number.isFinite(value) && value >= 0) || 'Price tidak boleh negatif';
 function resetForm() {
+  poSearch.value = '';
   Object.assign(form, {
     productId: null,
     poNumber: '',
@@ -486,17 +475,25 @@ async function openAddDialog() {
   }
 }
 watch(
-  () => form.productId,
-  (productId) => {
-    poSearch.value = '';
-    if (productId === null) {
+  [() => form.productId, () => form.customerId],
+  ([productId, customerId], [previousProductId, previousCustomerId]) => {
+    if (isInitializingForm.value) return;
+
+    if (productId !== previousProductId && productId === null) {
       form.customerId = null;
-      return;
+    } else if (productId !== previousProductId && customerId === null) {
+      const defaultCustomerId = selectedProduct.value?.customerId;
+      if (defaultCustomerId) form.customerId = defaultCustomerId;
     }
-    if (form.customerId === null && selectedProduct.value?.customerId)
-      form.customerId = selectedProduct.value.customerId;
-    resetInvalidPoNumber();
+
+    if (productId !== previousProductId || customerId !== previousCustomerId) {
+      // A PO belongs to the selected product/customer pair. Clear the old
+      // selection, but never validate or mutate the text while it is typed.
+      form.poNumber = '';
+      poSearch.value = '';
+    }
   },
+  { flush: 'sync' },
 );
 async function openEditDialog(order: ProductionOrder) {
   formLoading.value = true;
@@ -513,16 +510,22 @@ async function openEditDialog(order: ProductionOrder) {
     formLoading.value = false;
   }
   editingId.value = order.id;
-  Object.assign(form, {
-    productId: order.productId,
-    poNumber: order.poNumber,
-    customerId: order.customerId ?? order.customerIds[0] ?? null,
-    wireSteel: order.wireSteel,
-    pcsKg: order.pcsKg,
-    targetQuantity: order.targetQuantity,
-    price: order.price,
-    scheduleDelivery: order.scheduleDelivery,
-  });
+  isInitializingForm.value = true;
+  try {
+    Object.assign(form, {
+      productId: order.productId,
+      poNumber: order.poNumber,
+      customerId: order.customerId ?? order.customerIds[0] ?? null,
+      wireSteel: order.wireSteel,
+      pcsKg: order.pcsKg,
+      targetQuantity: order.targetQuantity,
+      price: order.price,
+      scheduleDelivery: order.scheduleDelivery,
+    });
+    poSearch.value = '';
+  } finally {
+    isInitializingForm.value = false;
+  }
   dialogOpen.value = true;
 }
 function openDeleteDialog(order: ProductionOrder) {
