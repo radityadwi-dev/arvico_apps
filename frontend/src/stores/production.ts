@@ -99,8 +99,8 @@ export const useProductionStore = defineStore('production', () => {
   const loading = ref(false);
   const error = ref<string | null>(null);
   let loaded = false;
-  async function load() {
-    if (loading.value) return;
+  async function load(force = false) {
+    if (loading.value || (loaded && !force)) return;
     loading.value = true;
     error.value = null;
     try {
@@ -114,8 +114,8 @@ export const useProductionStore = defineStore('production', () => {
       loading.value = false;
     }
   }
-  async function ensureLoaded() {
-    if (!loaded) await load();
+  async function ensureLoaded(force = false) {
+    if (force || !loaded) await load(force);
   }
   async function addOrder(input: ProductionInput) {
     if (!input.customerIds.length) throw new Error('Customer tidak ditemukan di server');

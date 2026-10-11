@@ -169,6 +169,8 @@
                   :rules="[required]"
                   @filter="filterPoNumbers"
                   @new-value="handleNewPoNumber"
+                  @update:model-value="handlePoNumberSelection"
+                  @blur="commitPoNumberInput"
                 />
               </div>
               <div class="col-12 col-md-6">
@@ -341,7 +343,12 @@ const poOptions = computed(() => {
     ...new Set(
       productionStore.orders
         .filter(
-          (order) => order.productId === form.productId && order.customerId === form.customerId,
+          (order) =>
+            Number(order.productId) === Number(form.productId) &&
+            (Number(order.customerId) === Number(form.customerId) ||
+              order.customerIds.some(
+                (customerId) => Number(customerId) === Number(form.customerId),
+              )),
         )
         .map((order) => order.poNumber?.trim())
         .filter((poNumber): poNumber is string => Boolean(poNumber)),
@@ -349,6 +356,8 @@ const poOptions = computed(() => {
   ];
 });
 const poSearch = ref('');
+const poInputValue = ref('');
+const poInputDirty = ref(false);
 const filteredPoOptions = computed(() => {
   const needle = poSearch.value.trim().toLowerCase();
   return needle
@@ -358,15 +367,31 @@ const filteredPoOptions = computed(() => {
 function filterPoNumbers(value: string, update: (callback: () => void) => void) {
   update(() => {
     poSearch.value = value;
+    poInputValue.value = value;
+    poInputDirty.value = true;
   });
+}
+function handlePoNumberSelection(value: string | null) {
+  if (value !== null) {
+    poInputValue.value = value;
+    poInputDirty.value = false;
+  }
+}
+function commitPoNumberInput() {
+  if (!poInputDirty.value) return;
+  form.poNumber = poInputValue.value.trim();
+  poInputDirty.value = false;
 }
 function handleNewPoNumber(
   value: string,
   done: (value?: string, mode?: 'add' | 'add-unique' | 'toggle') => void,
 ) {
   const poNumber = value.trim();
-  if (poNumber) done(poNumber, 'add-unique');
-  else done();
+  if (poNumber) {
+    poInputValue.value = poNumber;
+    poInputDirty.value = false;
+    done(poNumber, 'add-unique');
+  } else done();
 }
 function filterProducts(value: string, update: (callback: () => void) => void) {
   update(() => {
@@ -442,6 +467,8 @@ const nonNegative = (value: number | null) =>
   value === null || (Number.isFinite(value) && value >= 0) || 'Price tidak boleh negatif';
 function resetForm() {
   poSearch.value = '';
+  poInputValue.value = '';
+  poInputDirty.value = false;
   Object.assign(form, {
     productId: null,
     poNumber: '',
@@ -461,7 +488,7 @@ async function openAddDialog() {
     await Promise.all([
       inventoryStore.loadProducts(),
       customerStore.load(),
-      productionStore.ensureLoaded(),
+      productionStore.load(true),
     ]);
     dialogOpen.value = true;
   } catch (error) {
@@ -491,6 +518,8 @@ watch(
       // selection, but never validate or mutate the text while it is typed.
       form.poNumber = '';
       poSearch.value = '';
+      poInputValue.value = '';
+      poInputDirty.value = false;
     }
   },
   { flush: 'sync' },
@@ -498,7 +527,7 @@ watch(
 async function openEditDialog(order: ProductionOrder) {
   formLoading.value = true;
   try {
-    await Promise.all([customerStore.load(), productionStore.ensureLoaded()]);
+    await Promise.all([customerStore.load(), productionStore.load(true)]);
   } catch (error) {
     Notify.create({
       type: 'negative',
@@ -523,6 +552,8 @@ async function openEditDialog(order: ProductionOrder) {
       scheduleDelivery: order.scheduleDelivery,
     });
     poSearch.value = '';
+    poInputValue.value = order.poNumber;
+    poInputDirty.value = false;
   } finally {
     isInitializingForm.value = false;
   }
@@ -562,6 +593,7 @@ async function deleteOrder() {
 }
 async function saveOrder() {
   if (isSaving.value) return;
+  commitPoNumberInput();
   isSaving.value = true;
   try {
     if (form.productId === null) throw new Error('Part / Model wajib dipilih');

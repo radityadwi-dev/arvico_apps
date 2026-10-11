@@ -51,12 +51,17 @@ const select = `po.id, po.po_number, po.customer_id, customer_data.customer_name
   FROM production_orders po
   JOIN LATERAL (
     SELECT
-      array_agg(poc.customer_id ORDER BY poc.customer_id)::text[] AS customer_ids,
-      array_agg(c.name ORDER BY poc.customer_id)::text[] AS customer_names,
-      string_agg(c.name, ', ' ORDER BY poc.customer_id) AS customer_name
-    FROM production_order_customers poc
-    JOIN customers c ON c.id = poc.customer_id
-    WHERE poc.production_order_id = po.id
+      array_agg(customer_links.customer_id ORDER BY customer_links.customer_id)::text[] AS customer_ids,
+      array_agg(c.name ORDER BY customer_links.customer_id)::text[] AS customer_names,
+      string_agg(c.name, ', ' ORDER BY customer_links.customer_id) AS customer_name
+    FROM (
+      SELECT poc.customer_id
+      FROM production_order_customers poc
+      WHERE poc.production_order_id = po.id
+      UNION
+      SELECT po.customer_id
+    ) customer_links
+    JOIN customers c ON c.id = customer_links.customer_id
   ) customer_data ON true
   JOIN products p ON p.id = po.product_id
   JOIN product_stock ps ON ps.product_id = p.id
@@ -106,7 +111,7 @@ export class ProductionOrderRepository {
     if (filters.customerId) {
       values.push(filters.customerId)
       clauses.push(
-        `EXISTS (SELECT 1 FROM production_order_customers poc_filter WHERE poc_filter.production_order_id = po.id AND poc_filter.customer_id = $${values.length})`,
+        `(po.customer_id = $${values.length} OR EXISTS (SELECT 1 FROM production_order_customers poc_filter WHERE poc_filter.production_order_id = po.id AND poc_filter.customer_id = $${values.length}))`,
       )
     }
     if (filters.productId) {
