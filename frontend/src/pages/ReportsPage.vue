@@ -117,6 +117,15 @@
               :disable="isExporting || !customerOptions.length"
             />
             <q-select
+              v-model="selectedExportPeriod"
+              outlined
+              emit-value
+              map-options
+              label="Filter by month"
+              :options="reportPeriodOptions"
+              :disable="isExporting"
+            />
+            <q-select
               v-model="selectedModels"
               outlined
               multiple
@@ -196,6 +205,15 @@
                 </q-chip>
               </template>
             </q-select>
+            <q-select
+              v-model="selectedPrintPeriod"
+              outlined
+              emit-value
+              map-options
+              label="Filter by month"
+              :options="reportPeriodOptions"
+              :disable="isPrinting"
+            />
             <q-select
               v-model="printSelectedModels"
               outlined
@@ -366,6 +384,8 @@ const printDialogOpen = ref(false);
 const printTitle = ref('Stock Finish Good Report');
 const printSelectedCustomerIds = ref<number[]>([]);
 const printSelectedModels = ref<number[]>([]);
+const selectedExportPeriod = ref('');
+const selectedPrintPeriod = ref('');
 type StockCardAction = 'print' | 'export';
 type StockCardRow = {
   date: string;
@@ -410,6 +430,84 @@ function jakartaPeriodEnd(year: number, month: number) {
   return Date.UTC(year, month, 1) - JAKARTA_OFFSET_MS;
 }
 const currentJakartaPeriod = getJakartaPeriod(new Date());
+function reportPeriodKey(period: StockCardPeriod) {
+  return `${period.year}-${String(period.month).padStart(2, '0')}`;
+}
+function reportPeriodFromKey(key: string): StockCardPeriod {
+  const parts = key.split('-');
+  return { year: Number(parts[0]), month: Number(parts[1]) };
+}
+const reportPeriodOptions = computed(() => {
+  const transactionPeriods = store.transactions.map((transaction) =>
+    getJakartaPeriod(transaction.date),
+  );
+  const earliestPeriod = transactionPeriods.reduce(
+    (earliest, period) =>
+      period.year < earliest.year ||
+      (period.year === earliest.year && period.month < earliest.month)
+        ? period
+        : earliest,
+    currentJakartaPeriod,
+  );
+  const periods = new Set<string>();
+  const cursor = new Date(Date.UTC(earliestPeriod.year, earliestPeriod.month - 1, 1));
+  const current = new Date(Date.UTC(currentJakartaPeriod.year, currentJakartaPeriod.month - 1, 1));
+  while (cursor <= current) {
+    periods.add(
+      reportPeriodKey({ year: cursor.getUTCFullYear(), month: cursor.getUTCMonth() + 1 }),
+    );
+    cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+  }
+  periods.add(reportPeriodKey(currentJakartaPeriod));
+  return [...periods]
+    .sort((a, b) => b.localeCompare(a))
+    .map((key) => {
+      const period = reportPeriodFromKey(key);
+      return {
+        label: `${stockCardMonthLabels[period.month - 1]} ${period.year}`,
+        value: key,
+      };
+    });
+});
+function reportPeriodLabel(key: string) {
+  const period = reportPeriodFromKey(key);
+  return `${stockCardMonthLabels[period.month - 1]} ${period.year}`;
+}
+function reportPeriodBounds(key: string) {
+  const period = reportPeriodFromKey(key);
+  return {
+    start: jakartaPeriodStart(period.year, period.month),
+    end: jakartaPeriodEnd(period.year, period.month),
+  };
+}
+function reportTransactionsForPeriod(productId: number, periodKey: string) {
+  const { start, end } = reportPeriodBounds(periodKey);
+  return store.transactions.filter((transaction) => {
+    const timestamp = Date.parse(transaction.date);
+    return transaction.productId === productId && timestamp >= start && timestamp < end;
+  });
+}
+function reportOpeningBalance(product: (typeof store.productRows)[number], periodKey: string) {
+  const { start } = reportPeriodBounds(periodKey);
+  return (
+    product.initialStock +
+    store.transactions
+      .filter(
+        (transaction) =>
+          transaction.productId === product.id && Date.parse(transaction.date) < start,
+      )
+      .reduce((balance, transaction) => balance + signedTransactionQuantity(transaction), 0)
+  );
+}
+function reportClosingBalance(product: (typeof store.productRows)[number], periodKey: string) {
+  return (
+    reportOpeningBalance(product, periodKey) +
+    reportTransactionsForPeriod(product.id, periodKey).reduce(
+      (balance, transaction) => balance + signedTransactionQuantity(transaction),
+      0,
+    )
+  );
+}
 const stockCardDialogOpen = ref(false);
 const stockCardCustomerId = ref<number | null>(null);
 const stockCardProductIds = ref<number[]>([]);
@@ -417,6 +515,8 @@ const stockCardAction = ref<StockCardAction>('print');
 const isStockCardBusy = ref(false);
 const stockCardMonth = ref(currentJakartaPeriod.month);
 const stockCardYear = ref(currentJakartaPeriod.year);
+selectedExportPeriod.value = reportPeriodKey(currentJakartaPeriod);
+selectedPrintPeriod.value = reportPeriodKey(currentJakartaPeriod);
 
 const categoryRows = computed(() =>
   [...new Set<string>(store.productRows.map((product) => product.category))].map((name) => ({
@@ -624,6 +724,7 @@ const filteredExportProducts = computed(() =>
 function openExportDialog() {
   selectedCustomers.value = [];
   selectedModels.value = [];
+  selectedExportPeriod.value = reportPeriodKey(currentJakartaPeriod);
   exportDialogOpen.value = true;
 }
 
@@ -645,27 +746,30 @@ function exportReport() {
     ];
 
     const rows = filteredExportProducts.value.map((product, index) => {
-      const incomingQty = store.transactions
-        .filter((t) => t.productId === product.id && t.type === 'IN')
+      const periodTransactions = reportTransactionsForPeriod(
+        product.id,
+        selectedExportPeriod.value,
+      );
+      const incomingQty = periodTransactions
+        .filter((t) => t.type === 'IN')
         .reduce((sum, t) => sum + t.quantity, 0);
-      const outgoingQty = store.transactions
-        .filter((t) => t.productId === product.id && t.type === 'OUT')
+      const outgoingQty = periodTransactions
+        .filter((t) => t.type === 'OUT')
         .reduce((sum, t) => sum + t.quantity, 0);
+      const openingStock = reportOpeningBalance(product, selectedExportPeriod.value);
+      const closingStock = openingStock + incomingQty - outgoingQty;
 
       const threshold = product.minStock > 0 ? product.minStock : 10;
-      const status =
-        product.stock <= 0 ? 'Habis' : product.stock <= threshold ? 'Menipis' : 'Tersedia';
-
       return [
         index + 1,
         product.sku || product.name,
         product.spec || '-',
         customerName(product).trim() || '-',
-        product.initialStock,
+        openingStock,
         incomingQty,
         outgoingQty,
-        product.stock,
-        status,
+        closingStock,
+        closingStock <= 0 ? 'Habis' : closingStock <= threshold ? 'Menipis' : 'Tersedia',
       ];
     });
 
@@ -705,7 +809,7 @@ function exportReport() {
     const yyyy = now.getFullYear();
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const dd = String(now.getDate()).padStart(2, '0');
-    const filename = `inventory-report-${yyyy}-${mm}-${dd}.xlsx`;
+    const filename = `inventory-report-${selectedExportPeriod.value}-${yyyy}-${mm}-${dd}.xlsx`;
 
     XLSX.writeFile(workbook, filename);
 
@@ -771,6 +875,7 @@ const filteredPrintProducts = computed(() =>
 function openPrintDialog() {
   printSelectedCustomerIds.value = [];
   printSelectedModels.value = [];
+  selectedPrintPeriod.value = reportPeriodKey(currentJakartaPeriod);
   printDialogOpen.value = true;
 }
 
@@ -983,21 +1088,35 @@ function printReport() {
   const products = filteredPrintProducts.value;
   const title = printTitle.value.trim();
   const now = new Date();
+  const periodKey = selectedPrintPeriod.value || reportPeriodKey(currentJakartaPeriod);
+  const periodLabel = reportPeriodLabel(periodKey);
+  const customerLabel = printSelectedCustomerIds.value.length
+    ? printSelectedCustomerIds.value
+        .map((id) => {
+          const customer = customerStore.customers.find((item) => item.id === id);
+          return customer ? `${customer.customerCode} — ${customer.name}` : String(id);
+        })
+        .join(', ')
+    : 'Semua customer';
+  const productLabel = printSelectedModels.value.length
+    ? products.map((product) => product.sku || product.name).join(', ')
+    : 'Semua product';
 
-  const dateStr = escapeHtml(
+  const printedAt = escapeHtml(
     now.toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' }),
   );
 
   const tableRows = products.length
     ? products
         .map((product, index) => {
+          const closingStock = reportClosingBalance(product, periodKey);
           return `<tr>
             <td>${index + 1}</td>
             <td>${escapeHtml(product.sku || product.name)}</td>
             <td>${escapeHtml(product.spec || '-')}</td>
             <td>${escapeHtml(customerName(product).trim() || '-')}</td>
-            <td class="num">${product.stock}</td>
-            <td>${dateStr}</td>
+            <td class="num">${closingStock}</td>
+            <td>${escapeHtml(periodLabel)}</td>
           </tr>`;
         })
         .join('')
@@ -1026,7 +1145,12 @@ function printReport() {
 </head>
 <body>
   <h1>${escapeHtml(title)}</h1>
-  <p class="subtitle">Dicetak pada ${escapeHtml(now.toLocaleString('id-ID'))}</p>
+  <p class="subtitle">
+    Periode: ${escapeHtml(periodLabel)}<br />
+    Customer: ${escapeHtml(customerLabel)}<br />
+    Product: ${escapeHtml(productLabel)}<br />
+    Dicetak pada ${printedAt}
+  </p>
   <table>
     <thead>
       <tr>
@@ -1035,7 +1159,7 @@ function printReport() {
         <th>Spec / Model</th>
         <th>Customer / PT</th>
         <th>Stok Akhir</th>
-        <th>Tanggal</th>
+        <th>Periode</th>
       </tr>
     </thead>
     <tbody>${tableRows}</tbody>
