@@ -525,7 +525,12 @@ watch(
       form.customerId = null;
     } else if (productId !== previousProductId && customerId === null) {
       const defaultCustomerId = selectedProduct.value?.customerId;
-      if (defaultCustomerId) form.customerId = defaultCustomerId;
+      if (defaultCustomerId) {
+        form.customerId = defaultCustomerId;
+        // The nested watcher triggered by this assignment owns the final pair.
+        // Do not invalidate its request from this callback's stale snapshot.
+        return;
+      }
     }
 
     if (productId !== previousProductId || customerId !== previousCustomerId) {
