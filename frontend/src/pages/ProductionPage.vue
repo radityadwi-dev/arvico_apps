@@ -52,6 +52,17 @@
               :options="statusOptions"
             />
             <q-select
+              v-model="selectedProductionPeriod"
+              outlined
+              dense
+              clearable
+              emit-value
+              map-options
+              label="Periode: Semua bulan"
+              class="production-period-filter"
+              :options="productionPeriodOptions"
+            />
+            <q-select
               v-model="selectedCustomer"
               outlined
               dense
@@ -321,6 +332,27 @@ const deleteTarget = ref<ProductionOrder | null>(null);
 const isDeleting = ref(false);
 const formLoading = ref(false);
 const statusOptions = ['OPEN', 'DELIVERED', 'OVER_DELIVERED'];
+const JAKARTA_TIME_ZONE = 'Asia/Jakarta';
+function currentJakartaPeriodKey() {
+  return jakartaPeriodKey(new Date());
+}
+function jakartaPeriodKey(value: Date | string) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: JAKARTA_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(typeof value === 'string' ? new Date(value) : value);
+  const year = parts.find((part) => part.type === 'year')?.value;
+  const month = parts.find((part) => part.type === 'month')?.value;
+  return `${year}-${month}`;
+}
+function periodStartUtc(period: string) {
+  const [yearText, monthText] = period.split('-');
+  const year = Number(yearText);
+  const month = Number(monthText);
+  return Date.UTC(year, month - 1, 1) - 7 * 60 * 60 * 1000;
+}
+const selectedProductionPeriod = ref<string | null>(currentJakartaPeriodKey());
 const form = reactive<ProductionForm>({
   productId: null,
   poNumber: '',
@@ -379,6 +411,24 @@ const poOptions = computed(() => {
     ),
   ];
 });
+const productionPeriodOptions = computed(() => {
+  const periods = new Set<string>([currentJakartaPeriodKey()]);
+  productionStore.orders.forEach((order) => periods.add(jakartaPeriodKey(order.createdAt)));
+  const options = [...periods]
+    .sort((a, b) => b.localeCompare(a))
+    .map((period) => {
+      const [yearText, monthText] = period.split('-');
+      const year = Number(yearText);
+      const month = Number(monthText);
+      const label = new Intl.DateTimeFormat('id-ID', {
+        timeZone: JAKARTA_TIME_ZONE,
+        month: 'long',
+        year: 'numeric',
+      }).format(new Date(Date.UTC(year, month - 1, 1, 12)));
+      return { label: label.charAt(0).toUpperCase() + label.slice(1), value: period };
+    });
+  return [{ label: 'Semua bulan', value: null }, ...options];
+});
 const poSearch = ref('');
 const poInputValue = ref('');
 const poInputDirty = ref(false);
@@ -428,6 +478,14 @@ function filterProducts(value: string, update: (callback: () => void) => void) {
 const filteredOrders = computed(() => {
   const query = search.value.trim().toLowerCase();
   return productionStore.orders.flatMap((order) => {
+    if (selectedProductionPeriod.value) {
+      const createdAt = Date.parse(order.createdAt);
+      const isSelectedPeriod = jakartaPeriodKey(order.createdAt) === selectedProductionPeriod.value;
+      const isOlderOutstanding =
+        createdAt < periodStartUtc(selectedProductionPeriod.value) &&
+        (order.deliveryStatus === 'OPEN' || order.remainingQuantity > 0);
+      if (!isSelectedPeriod && !isOlderOutstanding) return [];
+    }
     if (selectedCustomer.value && !order.customerNames.includes(selectedCustomer.value)) return [];
     if (selectedStatus.value && order.deliveryStatus !== selectedStatus.value) return [];
     const partModel = order.product.sku || order.product.name;
@@ -782,6 +840,9 @@ onMounted(() => {
 }
 .production-filter {
   flex: 0 0 150px;
+}
+.production-period-filter {
+  flex: 0 0 180px;
 }
 .production-customer-filter {
   flex: 0 0 190px;
