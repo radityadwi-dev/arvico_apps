@@ -244,6 +244,30 @@
         </q-card-section>
         <q-form @submit.prevent="runStockCardAction">
           <q-card-section>
+            <div class="row q-col-gutter-md q-mb-md">
+              <div class="col-12 col-md-6">
+                <q-select
+                  v-model="stockCardMonth"
+                  outlined
+                  emit-value
+                  map-options
+                  label="Bulan"
+                  :options="stockCardMonthOptions"
+                  :disable="isStockCardBusy"
+                />
+              </div>
+              <div class="col-12 col-md-6">
+                <q-select
+                  v-model="stockCardYear"
+                  outlined
+                  emit-value
+                  map-options
+                  label="Tahun"
+                  :options="stockCardYearOptions"
+                  :disable="isStockCardBusy"
+                />
+              </div>
+            </div>
             <q-select
               v-model="stockCardCustomerId"
               outlined
@@ -267,9 +291,24 @@
               :options="stockCardProductOptions"
               :disable="isStockCardBusy || !stockCardProductOptions.length"
             />
-            <q-checkbox v-model="stockCardSelectAll" label="Select All" :disable="isStockCardBusy || !stockCardProductOptions.length" />
+            <q-checkbox
+              v-model="stockCardSelectAll"
+              label="Select All"
+              :disable="isStockCardBusy || !stockCardProductOptions.length"
+            />
             <div class="text-caption q-mt-sm">
               {{ stockCardSelectedProducts.length }} Stock Card dipilih
+            </div>
+            <div class="text-caption q-mt-sm">Periode: {{ stockCardPeriodLabel }}</div>
+            <div class="row q-col-gutter-md q-mt-sm text-caption">
+              <div class="col-12 col-md-6">
+                Saldo awal:
+                <strong>{{ formatStockCardNumber(stockCardOpeningTotal) }}</strong>
+              </div>
+              <div class="col-12 col-md-6">
+                Saldo akhir:
+                <strong>{{ formatStockCardNumber(stockCardClosingTotal) }}</strong>
+              </div>
             </div>
             <div v-if="!stockCardProductOptions.length" class="text-caption text-negative q-mt-sm">
               Tidak ada product untuk customer ini.
@@ -336,11 +375,48 @@ type StockCardRow = {
   balance: number;
   description: string;
 };
+type StockCardPeriod = { year: number; month: number };
+const STOCK_CARD_TIME_ZONE = 'Asia/Jakarta';
+const JAKARTA_OFFSET_MS = 7 * 60 * 60 * 1000;
+const stockCardMonthLabels = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+function getJakartaPeriod(value: Date | string): StockCardPeriod {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: STOCK_CARD_TIME_ZONE,
+    year: 'numeric',
+    month: 'numeric',
+  }).formatToParts(typeof value === 'string' ? new Date(value) : value);
+  return {
+    year: Number(parts.find((part) => part.type === 'year')?.value),
+    month: Number(parts.find((part) => part.type === 'month')?.value),
+  };
+}
+function jakartaPeriodStart(year: number, month: number) {
+  return Date.UTC(year, month - 1, 1) - JAKARTA_OFFSET_MS;
+}
+function jakartaPeriodEnd(year: number, month: number) {
+  return Date.UTC(year, month, 1) - JAKARTA_OFFSET_MS;
+}
+const currentJakartaPeriod = getJakartaPeriod(new Date());
 const stockCardDialogOpen = ref(false);
 const stockCardCustomerId = ref<number | null>(null);
 const stockCardProductIds = ref<number[]>([]);
 const stockCardAction = ref<StockCardAction>('print');
 const isStockCardBusy = ref(false);
+const stockCardMonth = ref(currentJakartaPeriod.month);
+const stockCardYear = ref(currentJakartaPeriod.year);
 
 const categoryRows = computed(() =>
   [...new Set<string>(store.productRows.map((product) => product.category))].map((name) => ({
@@ -382,20 +458,59 @@ const stockCardCustomerOptions = computed(() =>
 const stockCardProductOptions = computed(() =>
   store.productRows
     .filter(
-      (product) => stockCardCustomerId.value === null || product.customerId === stockCardCustomerId.value,
+      (product) =>
+        stockCardCustomerId.value === null || product.customerId === stockCardCustomerId.value,
     )
     .map((product) => ({
       label: `${product.name}${product.spec ? ` — ${product.spec}` : ''}`,
       value: product.id,
     })),
 );
+const stockCardMonthOptions = stockCardMonthLabels.map((label, index) => ({
+  label,
+  value: index + 1,
+}));
+const stockCardYearOptions = computed(() => {
+  const years = new Set<number>([currentJakartaPeriod.year]);
+  for (const transaction of store.transactions) years.add(getJakartaPeriod(transaction.date).year);
+  return [...years].sort((a, b) => b - a).map((year) => ({ label: String(year), value: year }));
+});
+const stockCardPeriodLabel = computed(
+  () => `${stockCardMonthLabels[stockCardMonth.value - 1]} ${stockCardYear.value}`,
+);
+const stockCardPeriodStart = computed(() =>
+  jakartaPeriodStart(stockCardYear.value, stockCardMonth.value),
+);
+const stockCardPeriodEnd = computed(() =>
+  jakartaPeriodEnd(stockCardYear.value, stockCardMonth.value),
+);
+const stockCardPeriodTransactions = computed(() =>
+  store.transactions.filter((transaction) => {
+    const timestamp = Date.parse(transaction.date);
+    return timestamp >= stockCardPeriodStart.value && timestamp < stockCardPeriodEnd.value;
+  }),
+);
 const stockCardSelectedProducts = computed(() =>
   store.productRows.filter((product) => stockCardProductIds.value.includes(product.id)),
+);
+const stockCardOpeningTotal = computed(() =>
+  stockCardSelectedProducts.value.reduce(
+    (sum, product) => sum + stockCardOpeningBalance(product),
+    0,
+  ),
+);
+const stockCardClosingTotal = computed(() =>
+  stockCardSelectedProducts.value.reduce(
+    (sum, product) => sum + stockCardClosingBalance(product),
+    0,
+  ),
 );
 const stockCardSelectAll = computed({
   get: () =>
     stockCardProductOptions.value.length > 0 &&
-    stockCardProductOptions.value.every((option) => stockCardProductIds.value.includes(option.value)),
+    stockCardProductOptions.value.every((option) =>
+      stockCardProductIds.value.includes(option.value),
+    ),
   set: (selected: boolean) => {
     stockCardProductIds.value = selected
       ? stockCardProductOptions.value.map((option) => option.value)
@@ -408,7 +523,7 @@ watch(stockCardCustomerId, () => {
 });
 const formatStockCardDate = (value: string) =>
   new Date(value).toLocaleDateString('id-ID', {
-    timeZone: 'Asia/Jakarta',
+    timeZone: STOCK_CARD_TIME_ZONE,
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -416,20 +531,19 @@ const formatStockCardDate = (value: string) =>
 const formatStockCardNumber = (value: number) =>
   value.toLocaleString('id-ID', { maximumFractionDigits: 3 });
 function stockCardRowsForProduct(product: (typeof store.productRows)[number]): StockCardRow[] {
-  let balance = product.initialStock;
-  const rows: StockCardRow[] = [];
-  if (product.initialStock > 0) {
-    rows.push({
-      date: '-',
+  let balance = stockCardOpeningBalance(product);
+  const rows: StockCardRow[] = [
+    {
+      date: `01-${String(stockCardMonth.value).padStart(2, '0')}-${stockCardYear.value}`,
       noSj: 'STOCK AWAL',
-      incoming: product.initialStock,
+      incoming: null,
       outgoing: null,
       balance,
-      description: '',
-    });
-  }
+      description: `Saldo awal ${stockCardPeriodLabel.value}`,
+    },
+  ];
 
-  const transactions = store.transactions
+  const transactions = stockCardPeriodTransactions.value
     .filter((transaction) => transaction.productId === product.id)
     .slice()
     .sort((a, b) => Date.parse(a.date) - Date.parse(b.date) || a.id - b.id);
@@ -438,7 +552,7 @@ function stockCardRowsForProduct(product: (typeof store.productRows)[number]): S
     balance += isIncoming ? transaction.quantity : -transaction.quantity;
     rows.push({
       date: formatStockCardDate(transaction.date),
-      noSj: isIncoming ? transaction.note ?? '' : transaction.doNumber ?? '',
+      noSj: isIncoming ? (transaction.note ?? '') : (transaction.doNumber ?? ''),
       incoming: isIncoming ? transaction.quantity : null,
       outgoing: isIncoming ? null : transaction.quantity,
       balance,
@@ -446,6 +560,29 @@ function stockCardRowsForProduct(product: (typeof store.productRows)[number]): S
     });
   }
   return rows;
+}
+function signedTransactionQuantity(transaction: (typeof store.transactions)[number]) {
+  return transaction.type === 'IN' ? transaction.quantity : -transaction.quantity;
+}
+function stockCardOpeningBalance(product: (typeof store.productRows)[number]) {
+  return (
+    product.initialStock +
+    store.transactions
+      .filter(
+        (transaction) =>
+          transaction.productId === product.id &&
+          Date.parse(transaction.date) < stockCardPeriodStart.value,
+      )
+      .reduce((balance, transaction) => balance + signedTransactionQuantity(transaction), 0)
+  );
+}
+function stockCardClosingBalance(product: (typeof store.productRows)[number]) {
+  return (
+    stockCardOpeningBalance(product) +
+    stockCardPeriodTransactions.value
+      .filter((transaction) => transaction.productId === product.id)
+      .reduce((balance, transaction) => balance + signedTransactionQuantity(transaction), 0)
+  );
 }
 
 const modelOptions = computed(() => {
@@ -595,7 +732,9 @@ function exportReport() {
 const printModelOptions = computed(() => {
   const customerFilteredProducts = printSelectedCustomerIds.value.length
     ? store.productRows.filter(
-        (product) => product.customerId !== null && printSelectedCustomerIds.value.includes(product.customerId),
+        (product) =>
+          product.customerId !== null &&
+          printSelectedCustomerIds.value.includes(product.customerId),
       )
     : store.productRows;
 
@@ -658,6 +797,9 @@ function stockCardExportData(product: (typeof store.productRows)[number]) {
     ['Kode Barang', product.name],
     ['Spec Barang', product.spec],
     ['Customer', customerName(product).trim()],
+    ['Periode', stockCardPeriodLabel.value],
+    ['Saldo Awal', formatStockCardNumber(stockCardOpeningBalance(product))],
+    ['Saldo Akhir', formatStockCardNumber(stockCardClosingBalance(product))],
     [],
     headers,
     ...rows,
@@ -681,23 +823,23 @@ function exportStockCard() {
       { wch: 14 },
       { wch: 20 },
     ];
-    const baseName = product.name
-      .replaceAll('\\', '')
-      .replaceAll('/', '')
-      .replaceAll('?', '')
-      .replaceAll('*', '')
-      .replaceAll('[', '')
-      .replaceAll(']', '')
-      .replaceAll(':', '')
-      .slice(0, 25) || `Stock Card ${index + 1}`;
+    const baseName =
+      product.name
+        .replaceAll('\\', '')
+        .replaceAll('/', '')
+        .replaceAll('?', '')
+        .replaceAll('*', '')
+        .replaceAll('[', '')
+        .replaceAll(']', '')
+        .replaceAll(':', '')
+        .slice(0, 25) || `Stock Card ${index + 1}`;
     let sheetName = baseName;
     let suffix = 2;
     while (usedSheetNames.has(sheetName)) sheetName = `${baseName.slice(0, 28)}-${suffix++}`;
     usedSheetNames.add(sheetName);
     XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
   }
-  const now = new Date();
-  const filename = `stock-cards-${now.toISOString().slice(0, 10)}.xlsx`;
+  const filename = `stock-cards-${stockCardYear.value}-${String(stockCardMonth.value).padStart(2, '0')}.xlsx`;
   XLSX.writeFile(workbook, filename);
   Notify.create({
     type: 'positive',
@@ -722,8 +864,8 @@ function printStockCard() {
 
   const renderStockCardPage = (product: (typeof store.productRows)[number]) => {
     const tableRows = stockCardRowsForProduct(product)
-    .map(
-      (row, index) => `<tr>
+      .map(
+        (row, index) => `<tr>
         <td>${index + 1}</td>
         <td>${escapeHtml(row.date)}</td>
         <td>${escapeHtml(row.noSj)}</td>
@@ -732,14 +874,17 @@ function printStockCard() {
         <td class="num">${formatStockCardNumber(row.balance)}</td>
         <td>${escapeHtml(row.description)}</td>
       </tr>`,
-    )
-    .join('');
+      )
+      .join('');
     return `<section class="stock-card-page">
       <h1>STOCK CARD</h1>
       <table class="meta">
         <tr><td>Kode Barang</td><td>: ${escapeHtml(product.name)}</td></tr>
         <tr><td>Spec Barang</td><td>: ${escapeHtml(product.spec || '-')}</td></tr>
         <tr><td>Customer</td><td>: ${escapeHtml(customerName(product).trim() || '-')}</td></tr>
+        <tr><td>Periode</td><td>: ${escapeHtml(stockCardPeriodLabel.value)}</td></tr>
+        <tr><td>Saldo Awal</td><td>: ${escapeHtml(formatStockCardNumber(stockCardOpeningBalance(product)))}</td></tr>
+        <tr><td>Saldo Akhir</td><td>: ${escapeHtml(formatStockCardNumber(stockCardClosingBalance(product)))}</td></tr>
       </table>
       <table class="card">
         <thead><tr><th>No</th><th>Tanggal</th><th>No SJ</th><th>Masuk</th><th>Keluar</th><th>Sisa</th><th>Keterangan</th></tr></thead>

@@ -14,6 +14,8 @@ type Row = {
   updated_at: Date
 }
 const select = 'id, product_id, production_order_id, type, quantity, date, do_number, note, created_at, updated_at'
+const listSelect =
+  't.id, t.product_id, t.production_order_id, t.type, t.quantity, t.date, t.do_number, t.note, t.created_at, t.updated_at'
 const map = (row: Row): StockTransaction => ({
   id: Number(row.id),
   productId: Number(row.product_id),
@@ -44,7 +46,7 @@ export class TransactionRepository {
       paginationClause = ` LIMIT $${queryValues.length - 1} OFFSET $${queryValues.length}`
     }
     const result = await this.database.query<Row>(
-      `SELECT ${select} FROM transactions t JOIN products p ON p.id = t.product_id${where} ORDER BY t.date DESC, t.id DESC${paginationClause}`,
+      `SELECT ${listSelect} FROM transactions t JOIN products p ON p.id = t.product_id${where} ORDER BY t.date DESC, t.id DESC${paginationClause}`,
       queryValues,
     )
     return { data: result.rows.map(map), total: Number(countResult.rows[0]?.count ?? 0) }
