@@ -382,6 +382,11 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
     assert.equal(doSearch.body.meta?.total, 1)
     const productSearch = await request(server, 'GET', '/api/transactions?search=Model%201')
     assert.equal(productSearch.body.meta?.total, 7)
+    const skuSearch = await request(server, 'GET', '/api/transactions?search=PART-1')
+    assert.equal(skuSearch.body.meta?.total, 7)
+    const noResultSearch = await request(server, 'GET', '/api/transactions?search=NO-SUCH-TRANSACTION')
+    assert.equal(noResultSearch.body.meta?.total, 0)
+    assert.deepEqual(noResultSearch.body.data, [])
     const noteSearch = await request(server, 'GET', '/api/transactions?search=Boundary%20start')
     assert.equal(noteSearch.body.meta?.total, 1)
     const combinedFilter = await request(

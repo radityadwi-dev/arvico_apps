@@ -210,6 +210,15 @@
                 />
               </div>
             </div>
+            <q-banner
+              v-if="isLoadingTemplate || templateMessage"
+              dense
+              rounded
+              class="bg-green-1 text-positive"
+            >
+              <q-spinner v-if="isLoadingTemplate" size="16px" class="q-mr-sm" />
+              {{ templateMessage || 'Mengambil spesifikasi dari PO sebelumnya...' }}
+            </q-banner>
             <q-input
               v-model.number="form.targetQuantity"
               outlined
@@ -292,6 +301,9 @@ const dialogOpen = ref(false);
 const editingId = ref<number | null>(null);
 const isSaving = ref(false);
 const isInitializingForm = ref(false);
+const isLoadingTemplate = ref(false);
+const templateMessage = ref('');
+let templateRequestId = 0;
 const deleteDialogOpen = ref(false);
 const deleteTarget = ref<ProductionOrder | null>(null);
 const isDeleting = ref(false);
@@ -466,6 +478,9 @@ const required = (value: string) => Boolean(value?.trim()) || 'Wajib diisi';
 const nonNegative = (value: number | null) =>
   value === null || (Number.isFinite(value) && value >= 0) || 'Price tidak boleh negatif';
 function resetForm() {
+  templateRequestId += 1;
+  isLoadingTemplate.value = false;
+  templateMessage.value = '';
   poSearch.value = '';
   poInputValue.value = '';
   poInputDirty.value = false;
@@ -503,7 +518,7 @@ async function openAddDialog() {
 }
 watch(
   [() => form.productId, () => form.customerId],
-  ([productId, customerId], [previousProductId, previousCustomerId]) => {
+  async ([productId, customerId], [previousProductId, previousCustomerId]) => {
     if (isInitializingForm.value) return;
 
     if (productId !== previousProductId && productId === null) {
@@ -520,6 +535,45 @@ watch(
       poSearch.value = '';
       poInputValue.value = '';
       poInputDirty.value = false;
+      templateRequestId += 1;
+      const requestId = templateRequestId;
+      isLoadingTemplate.value = false;
+      templateMessage.value = '';
+      if (editingId.value !== null || productId === null || customerId === null) return;
+
+      form.wireSteel = '';
+      form.pcsKg = 0;
+      form.price = null;
+      isLoadingTemplate.value = true;
+      try {
+        const template = await productionStore.getLatestTemplate(customerId, productId);
+        if (requestId !== templateRequestId) return;
+        const specificationStillEmpty =
+          form.wireSteel === '' && form.pcsKg === 0 && form.price === null;
+        if (template && specificationStillEmpty) {
+          form.wireSteel = template.wireSteel;
+          form.pcsKg = template.pcsPerKg;
+          form.price = template.price;
+          templateMessage.value = 'Spesifikasi otomatis diambil dari PO sebelumnya.';
+        } else if (template) {
+          templateMessage.value =
+            'Template tersedia, tetapi input spesifikasi manual dipertahankan.';
+        } else {
+          templateMessage.value =
+            'Belum ada PO sebelumnya untuk kombinasi ini. Isi spesifikasi manual.';
+        }
+      } catch (error) {
+        if (requestId === templateRequestId) {
+          templateMessage.value = '';
+          Notify.create({
+            type: 'warning',
+            message: error instanceof Error ? error.message : 'Template PO gagal diambil.',
+            icon: 'warning',
+          });
+        }
+      } finally {
+        if (requestId === templateRequestId) isLoadingTemplate.value = false;
+      }
     }
   },
   { flush: 'sync' },

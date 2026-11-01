@@ -1,4 +1,5 @@
 import type { RequestHandler } from 'express'
+import { AppError } from '../middleware/errorHandler'
 import type { ProductionOrderService } from '../services/production-order.service'
 import { productionOrderSchema } from '../validators/domain'
 import { optionalPositiveInteger, requiredId } from './http'
@@ -21,6 +22,18 @@ export class ProductionOrderController {
   get: RequestHandler = async (req, res, next) => {
     try {
       res.json({ success: true, data: await this.service.get(requiredId(req)) })
+    } catch (error) {
+      next(error)
+    }
+  }
+  template: RequestHandler = async (req, res, next) => {
+    try {
+      const customerId = optionalPositiveInteger(req.query.customerId, 'customerId')
+      const productId = optionalPositiveInteger(req.query.productId, 'productId')
+      if (customerId === undefined || productId === undefined) {
+        throw new AppError(400, 'INVALID_QUERY', 'customerId and productId are required')
+      }
+      res.json({ success: true, data: await this.service.getLatestTemplate(customerId, productId) })
     } catch (error) {
       next(error)
     }

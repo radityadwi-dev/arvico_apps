@@ -23,6 +23,9 @@ export class ProductionOrderService {
   list(filters: ProductionOrderFilters) {
     return this.orders.list(filters)
   }
+  getLatestTemplate(customerId: number, productId: number) {
+    return this.orders.findLatestTemplate(customerId, productId)
+  }
   async get(id: number) {
     const order = await this.orders.findById(id)
     if (!order) throw new AppError(404, 'PRODUCTION_ORDER_NOT_FOUND', 'Production order was not found')

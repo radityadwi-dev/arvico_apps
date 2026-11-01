@@ -44,7 +44,7 @@ export class TransactionRepository {
       paginationClause = ` LIMIT $${queryValues.length - 1} OFFSET $${queryValues.length}`
     }
     const result = await this.database.query<Row>(
-      `SELECT ${select} FROM transactions t${where} ORDER BY t.date DESC, t.id DESC${paginationClause}`,
+      `SELECT ${select} FROM transactions t JOIN products p ON p.id = t.product_id${where} ORDER BY t.date DESC, t.id DESC${paginationClause}`,
       queryValues,
     )
     return { data: result.rows.map(map), total: Number(countResult.rows[0]?.count ?? 0) }

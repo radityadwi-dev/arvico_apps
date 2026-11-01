@@ -41,6 +41,11 @@ export type ProductionInput = {
   price: number | null;
   scheduleDelivery: string | null;
 };
+export type ProductionOrderTemplate = {
+  wireSteel: string;
+  pcsPerKg: number;
+  price: number | null;
+};
 type BackendOrder = {
   id: number;
   createdAt: string;
@@ -131,6 +136,11 @@ export const useProductionStore = defineStore('production', () => {
     });
     orders.value.unshift(mapOrder(created));
   }
+  async function getLatestTemplate(customerId: number, productId: number) {
+    return api.get<ProductionOrderTemplate>(
+      `/api/production-orders/template?customerId=${encodeURIComponent(customerId)}&productId=${encodeURIComponent(productId)}`,
+    );
+  }
   async function updateOrder(id: number, input: ProductionInput) {
     if (!input.customerIds.length) throw new Error('Customer tidak ditemukan di server');
     const updated = await api.put<BackendOrder>(`/api/production-orders/${id}`, {
@@ -157,6 +167,7 @@ export const useProductionStore = defineStore('production', () => {
     load,
     ensureLoaded,
     addOrder,
+    getLatestTemplate,
     updateOrder,
     deleteOrder,
   };

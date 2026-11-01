@@ -103,6 +103,11 @@ const map = (row: Row): ProductionOrder => ({
   transactions: row.transactions ?? [],
 })
 export type ProductionOrderFilters = { customerId?: number; productId?: number; search?: string }
+export type ProductionOrderTemplate = {
+  wireSteel: string
+  pcsPerKg: number
+  price: number | null
+}
 export class ProductionOrderRepository {
   constructor(private readonly database: Queryable) {}
   async list(filters: ProductionOrderFilters): Promise<ListResult<ProductionOrder>> {
@@ -140,6 +145,33 @@ export class ProductionOrderRepository {
       [id],
     )
     return result.rows[0] ? Number(result.rows[0].product_id) : null
+  }
+  async findLatestTemplate(customerId: number, productId: number): Promise<ProductionOrderTemplate | null> {
+    const result = await this.database.query<{
+      wire_steel: string
+      pcs_per_kg: string
+      price: string | null
+    }>(
+      `SELECT po.wire_steel, po.pcs_per_kg, po.price
+       FROM production_orders po
+       WHERE po.product_id = $2
+         AND (po.customer_id = $1 OR EXISTS (
+           SELECT 1
+           FROM production_order_customers poc
+           WHERE poc.production_order_id = po.id AND poc.customer_id = $1
+         ))
+       ORDER BY po.created_at DESC, po.id DESC
+       LIMIT 1`,
+      [customerId, productId],
+    )
+    const row = result.rows[0]
+    return row
+      ? {
+          wireSteel: row.wire_steel,
+          pcsPerKg: Number(row.pcs_per_kg),
+          price: row.price === null ? null : Number(row.price),
+        }
+      : null
   }
   async create(input: {
     poNumber: string
