@@ -30,10 +30,8 @@ export class ProductionOrderController {
     try {
       const customerId = optionalPositiveInteger(req.query.customerId, 'customerId')
       const productId = optionalPositiveInteger(req.query.productId, 'productId')
-      if (customerId === undefined || productId === undefined) {
-        throw new AppError(400, 'INVALID_QUERY', 'customerId and productId are required')
-      }
-      res.json({ success: true, data: await this.service.getLatestTemplate(customerId, productId) })
+      if (productId === undefined) throw new AppError(400, 'INVALID_QUERY', 'productId is required')
+      res.json({ success: true, data: await this.service.getLatestTemplate(productId, customerId) })
     } catch (error) {
       next(error)
     }

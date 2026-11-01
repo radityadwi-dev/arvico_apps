@@ -23,8 +23,8 @@ export class ProductionOrderService {
   list(filters: ProductionOrderFilters) {
     return this.orders.list(filters)
   }
-  getLatestTemplate(customerId: number, productId: number) {
-    return this.orders.findLatestTemplate(customerId, productId)
+  getLatestTemplate(productId: number, customerId?: number) {
+    return this.orders.findLatestTemplate(productId, customerId)
   }
   async get(id: number) {
     const order = await this.orders.findById(id)

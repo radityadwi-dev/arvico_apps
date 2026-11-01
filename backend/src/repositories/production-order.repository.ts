@@ -146,32 +146,44 @@ export class ProductionOrderRepository {
     )
     return result.rows[0] ? Number(result.rows[0].product_id) : null
   }
-  async findLatestTemplate(customerId: number, productId: number): Promise<ProductionOrderTemplate | null> {
-    const result = await this.database.query<{
+  async findLatestTemplate(productId: number, customerId?: number): Promise<ProductionOrderTemplate | null> {
+    const specificationResult = await this.database.query<{
       wire_steel: string
       pcs_per_kg: string
-      price: string | null
     }>(
-      `SELECT po.wire_steel, po.pcs_per_kg, po.price
+      `SELECT po.wire_steel, po.pcs_per_kg
        FROM production_orders po
-       WHERE po.product_id = $2
-         AND (po.customer_id = $1 OR EXISTS (
-           SELECT 1
-           FROM production_order_customers poc
-           WHERE poc.production_order_id = po.id AND poc.customer_id = $1
-         ))
+       WHERE po.product_id = $1
        ORDER BY po.created_at DESC, po.id DESC
        LIMIT 1`,
-      [customerId, productId],
+      [productId],
     )
-    const row = result.rows[0]
-    return row
-      ? {
-          wireSteel: row.wire_steel,
-          pcsPerKg: Number(row.pcs_per_kg),
-          price: row.price === null ? null : Number(row.price),
-        }
-      : null
+    const specification = specificationResult.rows[0]
+    if (!specification) return null
+
+    let price: string | null = null
+    if (customerId !== undefined) {
+      const priceResult = await this.database.query<{ price: string | null }>(
+        `SELECT po.price
+         FROM production_orders po
+         WHERE po.product_id = $2
+           AND (po.customer_id = $1 OR EXISTS (
+             SELECT 1
+             FROM production_order_customers poc
+             WHERE poc.production_order_id = po.id AND poc.customer_id = $1
+           ))
+         ORDER BY po.created_at DESC, po.id DESC
+         LIMIT 1`,
+        [customerId, productId],
+      )
+      price = priceResult.rows[0]?.price ?? null
+    }
+
+    return {
+      wireSteel: specification.wire_steel,
+      pcsPerKg: Number(specification.pcs_per_kg),
+      price: price === null ? null : Number(price),
+    }
   }
   async create(input: {
     poNumber: string

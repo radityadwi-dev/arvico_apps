@@ -197,6 +197,7 @@
                   v-model="form.wireSteel"
                   outlined
                   label="Wire Steel *"
+                  @update:model-value="markSpecificationEdited"
                   :rules="[required]"
                 />
               </div>
@@ -206,6 +207,7 @@
                   outlined
                   type="number"
                   label="PCS/KG *"
+                  @update:model-value="markSpecificationEdited"
                   :rules="[(value) => value > 0 || 'PCS/KG harus lebih dari 0']"
                 />
               </div>
@@ -235,6 +237,7 @@
                   min="0"
                   step="0.000001"
                   label="Price"
+                  @update:model-value="markPriceEdited"
                   :rules="[nonNegative]"
                 />
               </div>
@@ -301,9 +304,18 @@ const dialogOpen = ref(false);
 const editingId = ref<number | null>(null);
 const isSaving = ref(false);
 const isInitializingForm = ref(false);
-const isLoadingTemplate = ref(false);
-const templateMessage = ref('');
-let templateRequestId = 0;
+const isLoadingSpecification = ref(false);
+const isLoadingPrice = ref(false);
+const specificationMessage = ref('');
+const priceMessage = ref('');
+const isLoadingTemplate = computed(() => isLoadingSpecification.value || isLoadingPrice.value);
+const templateMessage = computed(() =>
+  [specificationMessage.value, priceMessage.value].filter(Boolean).join(' '),
+);
+let specificationRequestId = 0;
+let priceRequestId = 0;
+const specificationWasEdited = ref(false);
+const priceWasEdited = ref(false);
 const deleteDialogOpen = ref(false);
 const deleteTarget = ref<ProductionOrder | null>(null);
 const isDeleting = ref(false);
@@ -478,9 +490,14 @@ const required = (value: string) => Boolean(value?.trim()) || 'Wajib diisi';
 const nonNegative = (value: number | null) =>
   value === null || (Number.isFinite(value) && value >= 0) || 'Price tidak boleh negatif';
 function resetForm() {
-  templateRequestId += 1;
-  isLoadingTemplate.value = false;
-  templateMessage.value = '';
+  specificationRequestId += 1;
+  priceRequestId += 1;
+  isLoadingSpecification.value = false;
+  isLoadingPrice.value = false;
+  specificationMessage.value = '';
+  priceMessage.value = '';
+  specificationWasEdited.value = false;
+  priceWasEdited.value = false;
   poSearch.value = '';
   poInputValue.value = '';
   poInputDirty.value = false;
@@ -494,6 +511,39 @@ function resetForm() {
     price: null,
     scheduleDelivery: null,
   });
+}
+function markSpecificationEdited() {
+  specificationWasEdited.value = true;
+}
+function markPriceEdited() {
+  priceWasEdited.value = true;
+}
+async function loadCustomerPrice(productId: number, customerId: number) {
+  priceRequestId += 1;
+  const requestId = priceRequestId;
+  isLoadingPrice.value = true;
+  try {
+    const template = await productionStore.getLatestTemplate(productId, customerId);
+    if (requestId !== priceRequestId) return;
+    if (template?.price !== null && !priceWasEdited.value) {
+      form.price = template.price;
+      priceMessage.value = 'Price otomatis diambil dari riwayat customer.';
+    } else if (!template || template.price === null) {
+      priceMessage.value = 'Belum ada riwayat Price untuk customer ini. Isi manual.';
+    } else {
+      priceMessage.value = 'Price manual dipertahankan.';
+    }
+  } catch (error) {
+    if (requestId === priceRequestId) {
+      Notify.create({
+        type: 'warning',
+        message: error instanceof Error ? error.message : 'Price customer gagal diambil.',
+        icon: 'warning',
+      });
+    }
+  } finally {
+    if (requestId === priceRequestId) isLoadingPrice.value = false;
+  }
 }
 async function openAddDialog() {
   editingId.value = null;
@@ -517,69 +567,86 @@ async function openAddDialog() {
   }
 }
 watch(
-  [() => form.productId, () => form.customerId],
-  async ([productId, customerId], [previousProductId, previousCustomerId]) => {
-    if (isInitializingForm.value) return;
+  () => form.productId,
+  async (productId, previousProductId) => {
+    if (isInitializingForm.value || editingId.value !== null || productId === previousProductId)
+      return;
 
-    if (productId !== previousProductId && productId === null) {
+    form.poNumber = '';
+    poSearch.value = '';
+    poInputValue.value = '';
+    poInputDirty.value = false;
+    specificationRequestId += 1;
+    const requestId = specificationRequestId;
+    isLoadingSpecification.value = false;
+    specificationMessage.value = '';
+    priceRequestId += 1;
+    isLoadingPrice.value = false;
+    priceMessage.value = '';
+    specificationWasEdited.value = false;
+    priceWasEdited.value = false;
+
+    if (productId === null) {
       form.customerId = null;
-    } else if (productId !== previousProductId && customerId === null) {
-      const defaultCustomerId = selectedProduct.value?.customerId;
-      if (defaultCustomerId) {
-        form.customerId = defaultCustomerId;
-        // The nested watcher triggered by this assignment owns the final pair.
-        // Do not invalidate its request from this callback's stale snapshot.
-        return;
-      }
-    }
-
-    if (productId !== previousProductId || customerId !== previousCustomerId) {
-      // A PO belongs to the selected product/customer pair. Clear the old
-      // selection, but never validate or mutate the text while it is typed.
-      form.poNumber = '';
-      poSearch.value = '';
-      poInputValue.value = '';
-      poInputDirty.value = false;
-      templateRequestId += 1;
-      const requestId = templateRequestId;
-      isLoadingTemplate.value = false;
-      templateMessage.value = '';
-      if (editingId.value !== null || productId === null || customerId === null) return;
-
       form.wireSteel = '';
       form.pcsKg = 0;
       form.price = null;
-      isLoadingTemplate.value = true;
-      try {
-        const template = await productionStore.getLatestTemplate(customerId, productId);
-        if (requestId !== templateRequestId) return;
-        const specificationStillEmpty =
-          form.wireSteel === '' && form.pcsKg === 0 && form.price === null;
-        if (template && specificationStillEmpty) {
-          form.wireSteel = template.wireSteel;
-          form.pcsKg = template.pcsPerKg;
-          form.price = template.price;
-          templateMessage.value = 'Spesifikasi otomatis diambil dari PO sebelumnya.';
-        } else if (template) {
-          templateMessage.value =
-            'Template tersedia, tetapi input spesifikasi manual dipertahankan.';
-        } else {
-          templateMessage.value =
-            'Belum ada PO sebelumnya untuk kombinasi ini. Isi spesifikasi manual.';
-        }
-      } catch (error) {
-        if (requestId === templateRequestId) {
-          templateMessage.value = '';
-          Notify.create({
-            type: 'warning',
-            message: error instanceof Error ? error.message : 'Template PO gagal diambil.',
-            icon: 'warning',
-          });
-        }
-      } finally {
-        if (requestId === templateRequestId) isLoadingTemplate.value = false;
-      }
+      return;
     }
+
+    form.wireSteel = '';
+    form.pcsKg = 0;
+    form.price = null;
+    const defaultCustomerId = selectedProduct.value?.customerId;
+    const existingCustomerId = form.customerId;
+    if (defaultCustomerId && existingCustomerId === null) {
+      form.customerId = defaultCustomerId;
+    } else if (existingCustomerId !== null) {
+      void loadCustomerPrice(productId, existingCustomerId);
+    }
+
+    isLoadingSpecification.value = true;
+    try {
+      const template = await productionStore.getLatestTemplate(productId);
+      if (requestId !== specificationRequestId) return;
+      if (template && !specificationWasEdited.value) {
+        form.wireSteel = template.wireSteel;
+        form.pcsKg = template.pcsPerKg;
+        specificationMessage.value = 'Wire Steel dan PCS/KG otomatis diambil dari PO part.';
+      } else if (template) {
+        specificationMessage.value =
+          'Spesifikasi part tersedia, tetapi input manual dipertahankan.';
+      } else {
+        specificationMessage.value = 'Belum ada riwayat spesifikasi untuk part ini.';
+      }
+    } catch (error) {
+      if (requestId === specificationRequestId) {
+        Notify.create({
+          type: 'warning',
+          message: error instanceof Error ? error.message : 'Spesifikasi part gagal diambil.',
+          icon: 'warning',
+        });
+      }
+    } finally {
+      if (requestId === specificationRequestId) isLoadingSpecification.value = false;
+    }
+  },
+  { flush: 'sync' },
+);
+
+watch(
+  () => form.customerId,
+  (customerId, previousCustomerId) => {
+    if (isInitializingForm.value || customerId === previousCustomerId) return;
+
+    priceRequestId += 1;
+    isLoadingPrice.value = false;
+    priceMessage.value = '';
+    priceWasEdited.value = false;
+    if (form.productId === null || customerId === null || editingId.value !== null) return;
+
+    form.price = null;
+    void loadCustomerPrice(form.productId, customerId);
   },
   { flush: 'sync' },
 );

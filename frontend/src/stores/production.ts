@@ -136,10 +136,10 @@ export const useProductionStore = defineStore('production', () => {
     });
     orders.value.unshift(mapOrder(created));
   }
-  async function getLatestTemplate(customerId: number, productId: number) {
-    return api.get<ProductionOrderTemplate>(
-      `/api/production-orders/template?customerId=${encodeURIComponent(customerId)}&productId=${encodeURIComponent(productId)}`,
-    );
+  async function getLatestTemplate(productId: number, customerId?: number) {
+    const params = new URLSearchParams({ productId: String(productId) });
+    if (customerId !== undefined) params.set('customerId', String(customerId));
+    return api.get<ProductionOrderTemplate>(`/api/production-orders/template?${params.toString()}`);
   }
   async function updateOrder(id: number, input: ProductionInput) {
     if (!input.customerIds.length) throw new Error('Customer tidak ditemukan di server');
