@@ -9,11 +9,18 @@ export async function startServer() {
   await database.query('SELECT 1')
   const app = createApp({ config, database })
   const server = http.createServer(app)
-  server.listen(config.port, () => console.log(`[arvico-backend] Server running on http://localhost:${config.port}`))
+  server.requestTimeout = 30_000
+  server.headersTimeout = 35_000
+  server.listen(config.port, '127.0.0.1', () =>
+    console.log(`[arvico-backend] Server running on http://127.0.0.1:${config.port}`),
+  )
   const shutdown = async (signal: string) => {
     console.log(`[arvico-backend] ${signal} received; shutting down`)
-    await database.end()
-    server.close(() => process.exit(0))
+    server.close(async () => {
+      await database.end()
+      process.exit(0)
+    })
+    setTimeout(() => process.exit(1), 15_000).unref()
   }
   process.once('SIGTERM', () => void shutdown('SIGTERM'))
   process.once('SIGINT', () => void shutdown('SIGINT'))

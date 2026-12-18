@@ -15,6 +15,7 @@
         <q-btn flat round icon="notifications_none" color="grey-7"
           ><q-badge floating color="negative" rounded label="3"
         /></q-btn>
+        <q-btn flat dense label="Sign out" class="q-ml-md" @click="signOut" />
         <q-avatar color="primary" text-color="white" size="38px" class="q-ml-md">AR</q-avatar>
       </q-toolbar>
     </q-header>
@@ -52,7 +53,11 @@
 </template>
 <script setup lang="ts">
 import { ref } from 'vue';
+import { useRouter } from 'vue-router';
+import { useAuthStore } from '@/stores/auth';
 const drawerOpen = ref(false);
+const router = useRouter();
+const auth = useAuthStore();
 const menu = [
   { label: 'Dashboard', icon: 'space_dashboard', to: '/' },
   { label: 'Barang', icon: 'inventory_2', to: '/products' },
@@ -61,4 +66,8 @@ const menu = [
   { label: 'Production / PO', icon: 'factory', to: '/production' },
   { label: 'Pengaturan', icon: 'settings', to: '/settings' },
 ];
+async function signOut() {
+  await auth.logout();
+  await router.replace({ name: 'login' });
+}
 </script>

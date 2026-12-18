@@ -18,14 +18,18 @@
     "migration:test:up": "ts-node src/migrate.ts up --test",
     "migration:test:down": "ts-node src/migrate.ts down --test",
     "migrate:data": "ts-node scripts/migrate-existing-data.ts",
-    "migrate:test:data": "ts-node scripts/migrate-existing-data.ts --test"
+    "migrate:test:data": "ts-node scripts/migrate-existing-data.ts --test",
+    "auth:bootstrap": "ts-node src/auth/bootstrap.ts"
   },
   "dependencies": {
+    "bcryptjs": "^3.0.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.1.0",
     "pg": "^8.13.3",
-    "zod": "^3.24.2"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",

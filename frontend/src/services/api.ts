@@ -1,7 +1,15 @@
-const BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? 'https://arvicoapps.site:2201').replace(
+const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL;
+const BASE_URL = (configuredBaseUrl?.startsWith('/') ? configuredBaseUrl : '/api').replace(
   /\/$/,
   '',
 );
+let csrfToken: string | null = null;
+let unauthorizedHandler: (() => void) | null = null;
+
+function resolvePath(path: string) {
+  if (BASE_URL.endsWith('/api') && path.startsWith('/api/')) return `${BASE_URL}${path.slice(4)}`;
+  return `${BASE_URL}${path}`;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -19,16 +27,29 @@ type ApiEnvelope<T> = {
   error?: { message?: string };
 };
 
-async function requestWithMeta<T>(path: string, init?: RequestInit) {
-  if (path === '/api/products' && typeof init?.body === 'string') {
-    console.log('[PRODUCT DEBUG] serialized request body:', init.body);
+async function requestWithMeta<T>(
+  path: string,
+  init?: RequestInit,
+  options?: { suppressUnauthorized?: boolean },
+) {
+  const method = init?.method?.toUpperCase() ?? 'GET';
+  if (!csrfToken && !['GET', 'HEAD', 'OPTIONS'].includes(method) && !path.endsWith('/auth/login')) {
+    csrfToken = (await request<{ csrfToken: string }>('/auth/csrf')).csrfToken;
   }
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await fetch(resolvePath(path), {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(csrfToken && !['GET', 'HEAD', 'OPTIONS'].includes(method)
+        ? { 'X-CSRF-Token': csrfToken }
+        : {}),
+      ...init?.headers,
+    },
   });
   const body = (await response.json().catch(() => undefined)) as ApiEnvelope<T> | T | undefined;
   const envelope = body as ApiEnvelope<T> | undefined;
+  if (response.status === 401 && !options?.suppressUnauthorized) unauthorizedHandler?.();
   if (!response.ok || envelope?.success === false)
     throw new ApiError(
       response.status,
@@ -40,8 +61,12 @@ async function requestWithMeta<T>(path: string, init?: RequestInit) {
   } as { data: T; meta?: { total?: number } };
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  return (await requestWithMeta<T>(path, init)).data;
+async function request<T>(
+  path: string,
+  init?: RequestInit,
+  options?: { suppressUnauthorized?: boolean },
+): Promise<T> {
+  return (await requestWithMeta<T>(path, init, options)).data;
 }
 
 export const api = {
@@ -52,4 +77,30 @@ export const api = {
   put: <T>(path: string, body: unknown) =>
     request<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
   delete: (path: string) => request<void>(path, { method: 'DELETE' }),
+  auth: {
+    login: async (email: string, password: string) => {
+      const result = await request<{ csrfToken: string }>(
+        '/auth/login',
+        {
+          method: 'POST',
+          body: JSON.stringify({ email, password }),
+        },
+        { suppressUnauthorized: true },
+      );
+      csrfToken = result.csrfToken;
+      return result;
+    },
+    me: () =>
+      request<{ authenticated: true }>('/auth/me', undefined, { suppressUnauthorized: true }),
+    logout: async () => {
+      await request<void>('/auth/logout', { method: 'POST' });
+      csrfToken = null;
+    },
+    clearToken: () => {
+      csrfToken = null;
+    },
+  },
+  onUnauthorized: (handler: () => void) => {
+    unauthorizedHandler = handler;
+  },
 };

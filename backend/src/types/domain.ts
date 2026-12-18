@@ -15,6 +15,9 @@ export interface Product {
   name: string
   spec: string
   description: string
+  category: string
+  minStock: number
+  price: number | null
   customerId: number | null
   initialStock: number
   currentStock: number

@@ -144,7 +144,7 @@
                   outlined
                   type="number"
                   label="Minimum stock"
-                  hint="Alert threshold"
+                  hint="0 berarti tidak ada batas minimum positif"
                   :disable="isSaving"
                   :rules="[nonNegativeRule]"
                 />
@@ -168,7 +168,8 @@
               v-model.number="productForm.price"
               outlined
               type="number"
-              label="Price"
+              label="Reference price"
+              hint="Informational only; does not override production-order pricing"
               :disable="isSaving"
               :rules="[nonNegativeRule]"
             />
@@ -269,7 +270,7 @@ const productForm = reactive({
   category: '',
   unit: 'PCS',
   minStock: 0,
-  price: 0,
+  price: null as number | null,
   description: '',
   initialStock: 0,
 });
@@ -297,8 +298,8 @@ const filtered = computed(() =>
   }),
 );
 const requiredRule = (value: string) => Boolean(value?.trim()) || 'This field is required';
-const nonNegativeRule = (value: number) =>
-  (Number.isFinite(value) && value >= 0) || 'Value cannot be negative';
+const nonNegativeRule = (value: number | null) =>
+  value === null || (Number.isFinite(value) && value >= 0) || 'Value cannot be negative';
 const resetForm = () => {
   Object.assign(productForm, {
     sku: '',
@@ -308,7 +309,7 @@ const resetForm = () => {
     category: '',
     unit: 'PCS',
     minStock: 0,
-    price: 0,
+    price: null,
     description: '',
     initialStock: 0,
   });
@@ -353,29 +354,26 @@ const submitProduct = async () => {
   isSaving.value = true;
   try {
     const customerId = normalizeCustomerId(customerSelection.value);
-    console.log('[PRODUCT DEBUG] customerSelection:', customerSelection.value);
-    console.log('[PRODUCT DEBUG] typeof:', typeof customerSelection.value);
-    console.log('[PRODUCT DEBUG] normalized:', customerId);
     if (editingProductId.value === null) {
       const payload = {
         ...productForm,
         customerId,
       };
-      console.log('[PRODUCT DEBUG] final payload before addProduct:', payload);
       await store.addProduct(payload);
       Notify.create({
         type: 'positive',
         message: 'Product added successfully',
         icon: 'check_circle',
       });
-       window.location.reload();
-       return;
+      dialogOpen.value = false;
+      editingProductId.value = null;
+      resetForm();
+      return;
     } else {
       const payload = {
         ...productForm,
         customerId,
       };
-      console.log('[PRODUCT DEBUG] final payload before updateProduct:', payload);
       await store.updateProduct(editingProductId.value, payload);
       Notify.create({
         type: 'positive',

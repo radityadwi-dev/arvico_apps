@@ -5,6 +5,7 @@ import { ProductController } from '../controllers/product.controller'
 import { ProductionOrderController } from '../controllers/production-order.controller'
 import { TransactionController } from '../controllers/transaction.controller'
 import { createServices } from '../services/services'
+import { requireAuth, requireCsrfForMutation } from '../auth/auth.middleware'
 
 export function apiRoutes(database: DatabasePool) {
   const services = createServices(database)
@@ -13,6 +14,7 @@ export function apiRoutes(database: DatabasePool) {
   const productionOrders = new ProductionOrderController(services.productionOrders)
   const transactions = new TransactionController(services.transactions)
   const router = Router()
+  router.use(requireAuth(database), requireCsrfForMutation)
   router.get('/customers', customers.list)
   router.get('/customers/:id', customers.get)
   router.post('/customers', customers.create)

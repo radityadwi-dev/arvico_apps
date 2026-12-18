@@ -45,6 +45,11 @@ test('health reports database connectivity', async () => {
   assert.equal(response.status, 200)
   assert.deepEqual(JSON.parse(response.body).data.database, 'connected')
 })
+test('business API rejects unauthenticated requests', async () => {
+  const response = await request('/api/customers')
+  assert.equal(response.status, 401)
+  assert.equal(JSON.parse(response.body).error.code, 'UNAUTHENTICATED')
+})
 test('404 uses the standard error response', async () => {
   const response = await request('/missing')
   assert.equal(response.status, 404)

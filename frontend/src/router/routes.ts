@@ -3,6 +3,7 @@ import type { RouteRecordRaw } from 'vue-router';
 const routes: RouteRecordRaw[] = [
   {
     path: '/',
+    meta: { requiresAuth: true },
     component: () => import('@/layouts/MainLayout.vue'),
     children: [
       { path: '', component: () => import('@/pages/DashboardPage.vue') },
@@ -32,6 +33,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'settings', component: () => import('@/pages/SettingsPage.vue') },
     ],
   },
+  { path: '/login', name: 'login', component: () => import('@/pages/LoginPage.vue') },
   { path: '/:catchAll(.*)*', component: () => import('@/pages/ErrorNotFound.vue') },
 ];
 

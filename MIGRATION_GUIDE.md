@@ -8,8 +8,8 @@ Status: audit repository read-only, diperbarui 17 November 2026. Tidak ada konek
 - `backend/`: Node.js + TypeScript + Express; PostgreSQL melalui package `pg`.
 - Backend membaca `DATABASE_URL`; pool maksimum 10 koneksi. Build: `npm run build`; production: `npm start` (`node dist/server.js`).
 - Default backend adalah `PORT=3001`, `CORS_ORIGIN=http://localhost:9000`, dan `NODE_ENV=development`. Production menolak wildcard CORS.
-- Frontend membaca `VITE_API_BASE_URL`; fallback source code adalah `https://arvicoapps.site:2201`. Port 2201 belum terbukti sebagai port backend saat ini.
-- Tidak ditemukan konfigurasi PM2, Nginx, systemd, Docker, atau firewall di repository. Itu harus diaudit dari VPS lama sebelum cutover.
+- Frontend menggunakan same-origin `/api`; `VITE_API_BASE_URL` hanya menerima path lokal dan tidak lagi memiliki fallback port 2201.
+- Template PM2 dan Nginx tersedia di `ecosystem.config.js` dan `deploy/nginx/arvicoapps.site.conf`; keduanya belum diterapkan ke VPS.
 - Tidak ditemukan penggunaan `localStorage`, `sessionStorage`, IndexedDB, atau cookie. State aplikasi dimuat melalui API. `frontend/src/data/mockData.ts` adalah data seed/import, bukan bukti data production browser.
 
 ## Database audit
@@ -26,17 +26,18 @@ Environment yang teridentifikasi:
 
 Nama database production, versi PostgreSQL, ukuran database, jumlah data, dan migration terakhir **belum diketahui** karena tidak ada koneksi VPS/database pada tahap ini. Contoh lokal menyebut `arvico`, tetapi itu bukan bukti konfigurasi production.
 
-Migration tersedia: `001_initial.sql` sampai `009_production_order_customers.sql`. Runner: `npm run migration:up`, `npm run migration:down`, dan mode test. Migration 005 tidak reversible dan mengubah master customer; jangan menjalankan migration production sebagai bagian dari restore.
+Migration historis `001_initial.sql` sampai `009_production_order_customers.sql` tidak diubah. Migration baru `010_owner_auth_sessions.sql` dan `011_product_attributes.sql` menambahkan auth/session serta atribut product. Runner: `npm run migration:up`, `npm run migration:down`, dan mode test. Migration 005 tidak reversible dan mengubah master customer; jangan menjalankan migration production sebagai bagian dari restore.
 
 Schema yang didefinisikan migration:
 
 - `customers`: identity PK, unique `code`, unique lower-case `name`, unique `customer_code`, index `name`.
-- `products`: identity PK, unique `sku`, FK `customer_id -> customers.id` (`ON DELETE SET NULL`), check stok non-negatif, index SKU.
+- `products`: identity PK, unique `sku`, FK `customer_id -> customers.id` (`ON DELETE SET NULL`), check stok non-negatif, `category`, non-negative `min_stock`, nullable non-negative reference `price`, index SKU.
 - `production_orders`: identity PK, FK customer/product (`ON DELETE RESTRICT`), check quantity/pricing fields, index customer/product/PO. Migration 008 menghapus unique constraint PO sehingga duplikat diperbolehkan.
 - `transactions`: identity PK, FK product dan optional production order (`ON DELETE RESTRICT`), check type `IN/OUT` dan quantity positif, index product/order/date/type.
 - `production_order_customers`: relasi many-to-many, composite PK, FK order cascade dan customer restrict, index customer.
 - View `product_stock` menghitung stok dari `initial_stock` dan transaksi.
 - `schema_migrations` dibuat runner TypeScript. Identity columns memiliki sequence internal; nilai sequence aktual harus diverifikasi di database.
+- `owner_account` dan `auth_sessions` ditambahkan oleh migration 010; session hanya valid jika owner row masih ada, belum idle lebih dari 30 menit, dan belum melewati expiry absolut tujuh hari.
 
 ## Backup dan restore
 
@@ -106,10 +107,10 @@ Jika checksum tidak cocok, jangan lanjutkan. Restore dapat gagal setelah sebagia
 2. Siapkan role aplikasi non-superuser dan database target. Verifikasi versi, disk, RAM, dan ukuran backup terhadap target 2 vCPU/2 GB/40 GB.
 3. Checkout commit release; jalankan `npm ci` di `backend` dan `frontend`.
 4. Backend env di luar Git: `NODE_ENV=production`, `PORT=3001`, `DATABASE_URL=...`, `CORS_ORIGIN=https://arvicoapps.site`.
-5. Build backend lalu rancangan PM2: `pm2 start dist/server.js --name arvico-backend --time`, `pm2 save`. Ini rancangan, bukan konfigurasi repository.
-6. Build frontend dengan `VITE_API_BASE_URL` yang diverifikasi. Sajikan `frontend/dist/spa` via Nginx dan fallback route ke `index.html`.
-7. Nginx direkomendasikan sebagai TLS terminator, static server, dan reverse proxy `/api/` ke `127.0.0.1:3001`; `/health` diteruskan untuk health check. Jangan mempertahankan `:2201` tanpa audit deployment lama.
-8. Firewall publik yang direkomendasikan: SSH terbatas, TCP 80 untuk ACME/redirect, TCP 443 untuk aplikasi. Jangan expose 3001/2201/5432 publik bila Nginx menjadi proxy.
+5. Build backend lalu gunakan `ecosystem.config.js` untuk PM2. Owner account dibuat hanya melalui `npm run auth:bootstrap` setelah migration auth disetujui dan diterapkan.
+6. Build frontend dengan default same-origin `/api`. Sajikan `frontend/dist/spa` via Nginx dan fallback route ke `index.html`.
+7. Gunakan template Nginx sebagai TLS terminator, static server, dan reverse proxy `/api/` ke `127.0.0.1:3001`; `/health` diteruskan untuk health check.
+8. Firewall publik yang direkomendasikan: SSH terbatas, TCP 80 untuk ACME/redirect, TCP 443 untuk aplikasi. Jangan expose 3001/5432 publik bila Nginx menjadi proxy.
 9. Arahkan DNS `arvicoapps.site` ke IP baru hanya setelah backup, restore, dan checklist lulus; pasang/validasi SSL setelah DNS siap.
 
 ## Checklist pengujian

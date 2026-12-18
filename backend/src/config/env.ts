@@ -64,6 +64,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (nodeEnv === 'production' && origins.includes('*')) {
     throw new ConfigurationError('CORS_ORIGIN cannot use wildcard in production')
   }
+  if (nodeEnv === 'production' && origins.some((origin) => !origin.startsWith('https://'))) {
+    throw new ConfigurationError('CORS_ORIGIN must use HTTPS origins in production')
+  }
 
   return { nodeEnv: nodeEnv as NodeEnvironment, port: parsePort(env.PORT), databaseUrl, corsOrigins: origins }
 }

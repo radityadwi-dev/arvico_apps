@@ -87,7 +87,7 @@
       <q-card style="width: 560px; max-width: 95vw">
         <q-card-section>
           <div class="text-h6">Export report</div>
-          <div class="muted">Unduh laporan stok barang ke format Excel (.xlsx).</div>
+          <div class="muted">Unduh laporan stok barang ke format CSV.</div>
         </q-card-section>
         <q-form @submit.prevent="exportReport">
           <q-card-section class="q-gutter-y-md">
@@ -153,7 +153,7 @@
               unelevated
               color="primary"
               icon="table_view"
-              label="Export to Excel"
+              label="Export to CSV"
               type="submit"
               no-caps
               :loading="isExporting"
@@ -360,9 +360,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { Notify } from 'quasar';
-import * as XLSX from 'xlsx';
 import { useInventoryStore } from '@/stores/inventory';
 import { useCustomerStore } from '@/stores/customers';
+import { csvDocument } from '@/utils/csv';
 
 const store = useInventoryStore();
 const customerStore = useCustomerStore();
@@ -378,7 +378,7 @@ const reportTitle = ref('Stock Finish Good Report');
 const selectedCustomers = ref<string[]>([]);
 const selectedModels = ref<number[]>([]);
 
-// ── Print state (terpisah dari Export Excel) ──────────────────────────────────
+// ── Print state (terpisah dari Export CSV) ────────────────────────────────────
 const isPrinting = ref(false);
 const printDialogOpen = ref(false);
 const printTitle = ref('Stock Finish Good Report');
@@ -728,6 +728,16 @@ function openExportDialog() {
   exportDialogOpen.value = true;
 }
 
+function downloadCsv(filename: string, rows: unknown[][]) {
+  const blob = new Blob([`\uFEFF${csvDocument(rows)}`], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 function exportReport() {
   if (isExporting.value) return;
   isExporting.value = true;
@@ -759,7 +769,6 @@ function exportReport() {
       const openingStock = reportOpeningBalance(product, selectedExportPeriod.value);
       const closingStock = openingStock + incomingQty - outgoingQty;
 
-      const threshold = product.minStock > 0 ? product.minStock : 10;
       return [
         index + 1,
         product.sku || product.name,
@@ -769,49 +778,21 @@ function exportReport() {
         incomingQty,
         outgoingQty,
         closingStock,
-        closingStock <= 0 ? 'Habis' : closingStock <= threshold ? 'Menipis' : 'Tersedia',
+        closingStock === 0
+          ? 'Habis'
+          : product.minStock > 0 && closingStock <= product.minStock
+            ? 'Menipis'
+            : 'Tersedia',
       ];
     });
-
-    const worksheetData = [headers, ...rows];
-    const worksheet = XLSX.utils.aoa_to_sheet(worksheetData);
-
-    // Calculate auto column widths
-    worksheet['!cols'] = headers.map((_, colIndex) => {
-      let maxLen = 0;
-      for (const row of worksheetData) {
-        const cellValue = row[colIndex];
-        const str = cellValue != null ? String(cellValue) : '';
-        if (str.length > maxLen) maxLen = str.length;
-      }
-      return { wch: Math.max(maxLen + 4, 10) };
-    });
-
-    // Freeze header row
-    worksheet['!views'] = [{ state: 'frozen', ySplit: 1 }];
-    worksheet['!freeze'] = { xSplit: 0, ySplit: 1 };
-
-    // Set bold style for header cells
-    for (let c = 0; c < headers.length; c++) {
-      const cellRef = XLSX.utils.encode_cell({ r: 0, c });
-      if (worksheet[cellRef]) {
-        worksheet[cellRef].s = { font: { bold: true } };
-      }
-    }
-
-    const workbook = XLSX.utils.book_new();
-    const sanitizedSheetName =
-      (reportTitle.value.trim() || 'Inventory Report').replace(/[\\/?*[\]:]/g, '').slice(0, 31) ||
-      'Sheet1';
-    XLSX.utils.book_append_sheet(workbook, worksheet, sanitizedSheetName);
 
     const now = new Date();
     const yyyy = now.getFullYear();
     const mm = String(now.getMonth() + 1).padStart(2, '0');
     const dd = String(now.getDate()).padStart(2, '0');
-    const filename = `inventory-report-${selectedExportPeriod.value}-${yyyy}-${mm}-${dd}.xlsx`;
+    const filename = `inventory-report-${selectedExportPeriod.value}-${yyyy}-${mm}-${dd}.csv`;
 
-    XLSX.writeFile(workbook, filename);
+    downloadCsv(filename, [headers, ...rows]);
 
     exportDialogOpen.value = false;
     Notify.create({
@@ -820,10 +801,10 @@ function exportReport() {
       icon: 'download_done',
     });
   } catch (error) {
-    console.error('[ReportsPage] Export Excel error:', error);
+    console.error('[ReportsPage] Export CSV error:', error);
     Notify.create({
       type: 'negative',
-      message: 'Gagal mengekspor laporan Excel. Silakan coba lagi.',
+      message: 'Gagal mengekspor laporan CSV. Silakan coba lagi.',
       icon: 'error',
     });
   } finally {
@@ -831,7 +812,7 @@ function exportReport() {
   }
 }
 
-// ── Print logic (terpisah dari Export Excel) ──────────────────────────────────
+// ── Print logic (terpisah dari Export CSV) ────────────────────────────────────
 
 const printModelOptions = computed(() => {
   const customerFilteredProducts = printSelectedCustomerIds.value.length
@@ -915,37 +896,14 @@ function exportStockCard() {
   const products = stockCardSelectedProducts.value;
   if (!products.length) return;
 
-  const workbook = XLSX.utils.book_new();
-  const usedSheetNames = new Set<string>();
+  const rows: unknown[][] = [];
   for (const [index, product] of products.entries()) {
-    const worksheet = XLSX.utils.aoa_to_sheet(stockCardExportData(product));
-    worksheet['!cols'] = [
-      { wch: 8 },
-      { wch: 14 },
-      { wch: 24 },
-      { wch: 14 },
-      { wch: 14 },
-      { wch: 14 },
-      { wch: 20 },
-    ];
-    const baseName =
-      product.name
-        .replaceAll('\\', '')
-        .replaceAll('/', '')
-        .replaceAll('?', '')
-        .replaceAll('*', '')
-        .replaceAll('[', '')
-        .replaceAll(']', '')
-        .replaceAll(':', '')
-        .slice(0, 25) || `Stock Card ${index + 1}`;
-    let sheetName = baseName;
-    let suffix = 2;
-    while (usedSheetNames.has(sheetName)) sheetName = `${baseName.slice(0, 28)}-${suffix++}`;
-    usedSheetNames.add(sheetName);
-    XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
+    if (index > 0) rows.push([]);
+    rows.push([`Stock Card ${index + 1}`]);
+    rows.push(...stockCardExportData(product));
   }
-  const filename = `stock-cards-${stockCardYear.value}-${String(stockCardMonth.value).padStart(2, '0')}.xlsx`;
-  XLSX.writeFile(workbook, filename);
+  const filename = `stock-cards-${stockCardYear.value}-${String(stockCardMonth.value).padStart(2, '0')}.csv`;
+  downloadCsv(filename, rows);
   Notify.create({
     type: 'positive',
     message: `Stock Card berhasil diunduh (${filename}).`,

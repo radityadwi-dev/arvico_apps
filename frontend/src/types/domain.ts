@@ -1,7 +1,7 @@
 export type TransactionType = 'IN' | 'OUT';
 export interface Customer {
   id: number;
-  customerCode: string;
+  customerCode: string | null;
   name: string;
   createdAt?: string;
   updatedAt?: string;
@@ -15,7 +15,7 @@ export interface Product {
   category: string;
   unit: string;
   minStock: number;
-  price: number;
+  price: number | null;
   description: string;
   initialStock: number;
   stock: number;

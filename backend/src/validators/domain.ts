@@ -11,6 +11,9 @@ export const productSchema = z.object({
   name: z.string().trim().min(1).max(255),
   spec: z.string().trim().max(255).default(''),
   description: z.string().trim().max(2000).default(''),
+  category: z.string().trim().max(100).default(''),
+  minStock: nonNegative.default(0),
+  price: nonNegative.nullable().default(null),
   customerId: optionalId,
   initialStock: nonNegative,
   unit: z.string().trim().min(1).max(50),
@@ -18,7 +21,7 @@ export const productSchema = z.object({
 export const productionOrderSchema = z
   .object({
     poNumber: z.string().trim().min(1).max(100),
-    customerIds: z.array(z.coerce.number().int().positive()).min(1).optional(),
+    customerIds: z.array(z.coerce.number().int().positive()).min(1).max(100).optional(),
     customerId: z.coerce.number().int().positive().optional(),
     productId: z.coerce.number().int().positive(),
     wireSteel: z.string().trim().min(1),

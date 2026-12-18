@@ -1,8 +1,19 @@
-  import { AppError } from '../middleware/errorHandler'
+import { AppError } from '../middleware/errorHandler'
 import { CustomerRepository } from '../repositories/customer.repository'
 import { ProductRepository } from '../repositories/product.repository'
 import type { Pool } from 'pg'
-export type ProductInput = { sku: string; name: string; spec: string; description: string; customerId?: number | null; initialStock: number; unit: string }
+export type ProductInput = {
+  sku: string
+  name: string
+  spec: string
+  description: string
+  category: string
+  minStock: number
+  price: number | null
+  customerId?: number | null
+  initialStock: number
+  unit: string
+}
 export class ProductService {
   constructor(
     private readonly database: Pick<Pool, 'connect'>,
@@ -31,7 +42,9 @@ export class ProductService {
     }
   }
   async update(id: number, input: ProductInput) {
-    await this.get(id)
+    const existing = await this.get(id)
+    if (existing.initialStock !== input.initialStock && (await this.products.hasTransactions(id)))
+      throw new AppError(409, 'INITIAL_STOCK_LOCKED', 'Initial stock cannot be changed after stock transactions exist')
     await this.validateCustomer(input.customerId)
     try {
       return (await this.products.update(id, input))!

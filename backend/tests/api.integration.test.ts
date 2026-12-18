@@ -6,6 +6,8 @@ import { test } from 'node:test'
 import { Pool } from 'pg'
 import { createApp } from '../src/app'
 import { loadTestDatabaseUrl } from '../src/config/env'
+import { bootstrapOwner } from '../src/auth/auth.service'
+import { AppError } from '../src/middleware/errorHandler'
 
 const testUrl = process.env.TEST_DATABASE_URL
 const schema = `arvico_api_test_${process.pid}`
@@ -22,16 +24,21 @@ async function migrate(pool: Pool) {
     '007_production_order_pricing_schedule.sql',
     '008_allow_duplicate_production_order_po_numbers.sql',
     '009_production_order_customers.sql',
+    '010_owner_auth_sessions.sql',
+    '011_product_attributes.sql',
   ]) {
     const source = await fs.readFile(path.join(migrationDirectory, file), 'utf8')
     await pool.query(source.split('\n-- migrate:down\n')[0])
   }
 }
-function request(server: http.Server, method: string, requestPath: string, body?: unknown) {
+let authCookie = ''
+let authCsrf = ''
+function request(server: http.Server, method: string, requestPath: string, body?: unknown, csrfOverride?: string) {
   return new Promise<{
     status: number
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     body: { success: boolean; data?: any; error?: { code: string }; meta?: { total: number } }
+    headers: http.IncomingHttpHeaders
   }>((resolve, reject) => {
     const address = server.address() as { port: number }
     const content = body === undefined ? undefined : JSON.stringify(body)
@@ -40,16 +47,26 @@ function request(server: http.Server, method: string, requestPath: string, body?
         port: address.port,
         method,
         path: requestPath,
-        headers: content
-          ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(content) }
-          : undefined,
+        headers: {
+          ...(content ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(content) } : {}),
+          ...(authCookie ? { cookie: authCookie } : {}),
+          ...(authCsrf && method !== 'GET' ? { 'x-csrf-token': csrfOverride ?? authCsrf } : {}),
+        },
       },
       (res) => {
         let raw = ''
         res.on('data', (chunk) => {
           raw += chunk
         })
-        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: raw ? JSON.parse(raw) : {} }))
+        res.on('end', () => {
+          const parsedBody = raw ? JSON.parse(raw) : {}
+          if (requestPath === '/api/auth/login' && res.statusCode === 200) {
+            authCookie =
+              res.headers['set-cookie']?.find((value) => value.startsWith('arvico_session='))?.split(';')[0] ?? ''
+            authCsrf = parsedBody.data?.csrfToken ?? ''
+          }
+          resolve({ status: res.statusCode ?? 0, body: parsedBody, headers: res.headers })
+        })
       },
     )
     req.on('error', reject)
@@ -70,6 +87,18 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
   })
   const server = http.createServer(app)
   await new Promise<void>((resolve) => server.listen(0, resolve))
+  await bootstrapOwner(pool, 'owner@example.com', 'test-password')
+  await assert.rejects(
+    () => bootstrapOwner(pool, 'second@example.com', 'another-password'),
+    (error: unknown) => error instanceof AppError && error.code === 'OWNER_ALREADY_EXISTS',
+  )
+  const login = await request(server, 'POST', '/api/auth/login', {
+    email: 'owner@example.com',
+    password: 'test-password',
+  })
+  assert.equal(login.status, 200)
+  authCookie = login.headers['set-cookie']?.find((value) => value.startsWith('arvico_session='))?.split(';')[0] ?? ''
+  authCsrf = login.body.data.csrfToken
   try {
     const customer = await request(server, 'POST', '/api/customers', { name: 'PT Arvico', code: 'ARV' })
     assert.equal(customer.status, 201)
@@ -87,6 +116,9 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
       name: 'Model 1',
       spec: 'MODEL-SPEC-1',
       description: 'Test description',
+      category: 'Test',
+      minStock: 2,
+      price: 12.5,
       customerId: customer.body.data.id,
       initialStock: 10,
       unit: 'PCS',
@@ -94,6 +126,9 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
     assert.equal(product.status, 201)
     assert.equal(product.body.data.spec, 'MODEL-SPEC-1')
     assert.equal(product.body.data.description, 'Test description')
+    assert.equal(product.body.data.category, 'Test')
+    assert.equal(product.body.data.minStock, 2)
+    assert.equal(product.body.data.price, 12.5)
     assert.equal(product.body.data.customerId, customer.body.data.id)
     assert.equal('customer' in product.body.data, false)
     const reassigned = await request(server, 'PUT', `/api/products/${product.body.data.id}`, {
@@ -101,6 +136,9 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
       name: 'Model 1',
       spec: 'MODEL-SPEC-1',
       description: 'Updated description',
+      category: 'Updated',
+      minStock: 3,
+      price: 15,
       customerId: newCustomer.body.data.id,
       initialStock: 10,
       unit: 'PCS',
@@ -108,6 +146,7 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
     assert.equal(reassigned.status, 200)
     assert.equal(reassigned.body.data.customerId, newCustomer.body.data.id)
     assert.equal(reassigned.body.data.description, 'Updated description')
+    assert.equal(reassigned.body.data.category, 'Updated')
     assert.equal('customer' in reassigned.body.data, false)
     const invalidCustomerProduct = await request(server, 'POST', '/api/products', {
       sku: 'INVALID-CUSTOMER',
@@ -131,6 +170,7 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
     })
     assert.equal(skuVariantA.status, 201)
     assert.equal(skuVariantB.status, 201)
+    assert.equal(skuVariantA.body.data.price, null)
     const duplicateSku = await request(server, 'POST', '/api/products', {
       sku: 'PART-1',
       name: 'Duplicate',
@@ -299,6 +339,20 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
     assert.equal(poAfterDelivery.body.data.totalDelivered, 12)
     assert.equal(poAfterDelivery.body.data.remainingQuantity, 8)
     assert.deepEqual(poAfterDelivery.body.data.doNumbers, ['DO-1'])
+    const initialStockChange = await request(server, 'PUT', `/api/products/${product.body.data.id}`, {
+      sku: 'PART-1',
+      name: 'Model 1',
+      spec: 'MODEL-SPEC-1',
+      description: 'Updated description',
+      category: 'Updated',
+      minStock: 3,
+      price: 15,
+      customerId: newCustomer.body.data.id,
+      initialStock: 11,
+      unit: 'PCS',
+    })
+    assert.equal(initialStockChange.status, 409)
+    assert.equal(initialStockChange.body.error?.code, 'INITIAL_STOCK_LOCKED')
     const updated = await request(server, 'PUT', `/api/transactions/${stockOut.body.data.id}`, {
       productId: product.body.data.id,
       productionOrderId: po.body.data.id,
@@ -431,6 +485,37 @@ test('API CRUD and stock rules', { skip: !testUrl && 'TEST_DATABASE_URL is not c
     assert.equal(deletedPo.status, 204)
     const missingPo = await request(server, 'GET', `/api/production-orders/${deletablePo.body.data.id}`)
     assert.equal(missingPo.status, 404)
+
+    const invalidCsrf = await request(server, 'POST', '/api/customers', { name: 'CSRF should fail' }, 'invalid-token')
+    assert.equal(invalidCsrf.status, 403)
+    const invalidLogin = await request(server, 'POST', '/api/auth/login', {
+      email: 'owner@example.com',
+      password: 'wrong-password',
+    })
+    assert.equal(invalidLogin.status, 401)
+
+    await pool.query("UPDATE auth_sessions SET last_seen_at = now() - interval '31 minutes'")
+    const idleExpired = await request(server, 'GET', '/api/customers')
+    assert.equal(idleExpired.status, 401)
+
+    const relogin = await request(server, 'POST', '/api/auth/login', {
+      email: 'owner@example.com',
+      password: 'test-password',
+    })
+    assert.equal(relogin.status, 200)
+    await pool.query("UPDATE auth_sessions SET expires_at = now() - interval '1 minute'")
+    const absoluteExpired = await request(server, 'GET', '/api/customers')
+    assert.equal(absoluteExpired.status, 401)
+    const loginAttempts = []
+    for (let attempt = 0; attempt < 11; attempt += 1) {
+      loginAttempts.push(
+        await request(server, 'POST', '/api/auth/login', {
+          email: 'owner@example.com',
+          password: `wrong-password-${attempt}`,
+        }),
+      )
+    }
+    assert.equal(loginAttempts.at(-1)?.status, 429)
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
     await pool.end()

@@ -2,15 +2,13 @@ import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { api } from '@/services/api';
 import type { Product, Transaction } from '@/types/domain';
+import { isLowStock } from '@/utils/stock';
 
-type ProductResponse = Omit<Product, 'category' | 'minStock' | 'price' | 'stock'> & {
+type ProductResponse = Omit<Product, 'stock'> & {
   currentStock: number;
 };
 const mapProduct = (value: ProductResponse): Product => ({
   ...value,
-  category: '',
-  minStock: 0,
-  price: 0,
   description: value.description,
   stock: value.currentStock,
 });
@@ -83,7 +81,7 @@ export const useInventoryStore = defineStore('inventory', () => {
     products.value.reduce((sum, product) => sum + product.stock, 0),
   );
   const lowStockProducts = computed(() =>
-    products.value.filter((p) => p.stock <= (p.minStock || 10)),
+    products.value.filter((p) => isLowStock(p.stock, p.minStock)),
   );
   const availableProducts = computed(() => products.value.filter((p) => p.stock > 0));
   const outOfStockProducts = computed(() => products.value.filter((p) => p.stock === 0));
@@ -94,7 +92,10 @@ export const useInventoryStore = defineStore('inventory', () => {
   );
   const product = (id: number) => products.value.find((item) => item.id === id);
   async function addProduct(
-    input: Pick<Product, 'sku' | 'name' | 'spec' | 'unit' | 'initialStock'> & {
+    input: Pick<
+      Product,
+      'sku' | 'name' | 'spec' | 'unit' | 'initialStock' | 'category' | 'minStock' | 'price'
+    > & {
       customerId?: number | null;
       description: string;
     },
@@ -104,18 +105,23 @@ export const useInventoryStore = defineStore('inventory', () => {
       name: input.name,
       spec: input.spec,
       description: input.description,
+      category: input.category,
+      minStock: input.minStock,
+      price: input.price,
       customerId: input.customerId ?? null,
       initialStock: input.initialStock,
       unit: input.unit,
     };
-    console.log('[PRODUCT DEBUG] final payload sent to POST /api/products:', payload);
     const created = await api.post<ProductResponse>('/api/products', payload);
     products.value.push(mapProduct(created));
     return created;
   }
   async function updateProduct(
     id: number,
-    input: Pick<Product, 'sku' | 'name' | 'spec' | 'unit' | 'initialStock'> & {
+    input: Pick<
+      Product,
+      'sku' | 'name' | 'spec' | 'unit' | 'initialStock' | 'category' | 'minStock' | 'price'
+    > & {
       customerId?: number | null;
       description: string;
     },
@@ -125,6 +131,9 @@ export const useInventoryStore = defineStore('inventory', () => {
       name: input.name,
       spec: input.spec,
       description: input.description,
+      category: input.category,
+      minStock: input.minStock,
+      price: input.price,
       customerId: input.customerId ?? null,
       initialStock: input.initialStock,
       unit: input.unit,
