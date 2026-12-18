@@ -30,16 +30,19 @@ async function run(direction: 'up' | 'down', testDatabase: boolean) {
       const [upSql, downSql] = migration.split('\n-- migrate:down\n')
       const sql = direction === 'up' ? upSql : downSql
       if (!sql) throw new Error(`Migration ${file} has no ${direction} section`)
-      await pool.query('BEGIN')
+      const client = await pool.connect()
       try {
-        await pool.query(sql)
-        if (direction === 'up') await pool.query('INSERT INTO schema_migrations (version) VALUES ($1)', [file])
-        else await pool.query('DELETE FROM schema_migrations WHERE version = $1', [file])
-        await pool.query('COMMIT')
+        await client.query('BEGIN')
+        await client.query(sql)
+        if (direction === 'up') await client.query('INSERT INTO schema_migrations (version) VALUES ($1)', [file])
+        else await client.query('DELETE FROM schema_migrations WHERE version = $1', [file])
+        await client.query('COMMIT')
         console.log(`${direction}: ${file}`)
       } catch (error) {
-        await pool.query('ROLLBACK')
+        await client.query('ROLLBACK')
         throw error
+      } finally {
+        client.release()
       }
     }
   } finally {
