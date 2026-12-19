@@ -6,7 +6,7 @@
         <div class="text-subtitle2 text-grey-7 q-mt-xs">Owner sign in</div>
       </q-card-section>
       <q-card-section>
-        <q-form class="q-gutter-md" style="width: 100%" @submit.prevent="submit">
+        <q-form class="q-gutter-md" style="width: 80%" @submit.prevent="submit">
           <q-input
             v-model.trim="email"
             type="email"
