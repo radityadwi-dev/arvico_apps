@@ -1,5 +1,5 @@
 <template>
-  <q-page class="flex flex-center bg-grey-2">
+  <div class="flex flex-center bg-grey-2" style="min-height: 100vh">
     <q-card flat bordered style="width: min(420px, 92vw)">
       <q-card-section>
         <div class="text-h5 text-weight-bold">Arvico Apps</div>
@@ -35,7 +35,7 @@
         </q-form>
       </q-card-section>
     </q-card>
-  </q-page>
+  </div>
 </template>
 
 <script setup lang="ts">
