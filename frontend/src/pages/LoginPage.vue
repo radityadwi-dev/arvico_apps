@@ -6,7 +6,7 @@
         <div class="text-subtitle2 text-grey-7 q-mt-xs">Owner sign in</div>
       </q-card-section>
       <q-card-section>
-        <q-form class="q-gutter-md" @submit.prevent="submit">
+        <q-form class="q-gutter-md" style="width: 100%" @submit.prevent="submit">
           <q-input
             v-model.trim="email"
             type="email"
@@ -17,21 +17,32 @@
           />
           <q-input
             v-model="password"
-            type="password"
+            :type="passwordVisible ? 'text' : 'password'"
             label="Password"
             autocomplete="current-password"
             outlined
             :disable="saving"
-          />
+          >
+            <template #append>
+              <q-icon
+                :name="passwordVisible ? 'visibility_off' : 'visibility'"
+                class="cursor-pointer"
+                :aria-label="passwordVisible ? 'Hide password' : 'Show password'"
+                @click.stop="passwordVisible = !passwordVisible"
+              />
+            </template>
+          </q-input>
           <q-banner v-if="error" rounded class="bg-negative text-white">{{ error }}</q-banner>
-          <q-btn
-            class="full-width"
-            type="submit"
-            color="primary"
-            label="Sign in"
-            :loading="saving"
-            :disable="!email || !password"
-          />
+          <div class="full-width">
+            <q-btn
+              class="full-width"
+              type="submit"
+              color="primary"
+              label="Sign in"
+              :loading="saving"
+              :disable="!email || !password"
+            />
+          </div>
         </q-form>
       </q-card-section>
     </q-card>
@@ -49,6 +60,7 @@ const route = useRoute();
 const router = useRouter();
 const email = ref('');
 const password = ref('');
+const passwordVisible = ref(false);
 const saving = ref(false);
 const error = ref('');
 
