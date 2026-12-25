@@ -49,8 +49,8 @@ export async function createSession(pool: Pool) {
 
 export async function getSession(pool: Pool, token: string | undefined): Promise<AuthenticatedSession | null> {
   if (!token) return null
-  const result = await pool.query<{ id: string; csrf_hash: string; expires_at: Date; last_seen_at: Date }>(
-    `SELECT s.id, s.csrf_hash, s.expires_at, s.last_seen_at
+  const result = await pool.query<{ id: string; owner_id: string; csrf_hash: string; expires_at: Date; last_seen_at: Date }>(
+    `SELECT s.id, owner.id AS owner_id, s.csrf_hash, s.expires_at, s.last_seen_at
      FROM auth_sessions s
      JOIN owner_account owner ON owner.id = 1
      WHERE s.token_hash = $1
@@ -66,7 +66,7 @@ export async function getSession(pool: Pool, token: string | undefined): Promise
       [row.id],
     )
   }
-  return { id: row.id, csrfHash: row.csrf_hash, expiresAt: row.expires_at }
+  return { id: row.id, ownerId: Number(row.owner_id), csrfHash: row.csrf_hash, expiresAt: row.expires_at }
 }
 
 export async function deleteSession(pool: Pool, token: string | undefined) {

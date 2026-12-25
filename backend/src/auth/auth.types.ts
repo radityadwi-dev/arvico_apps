@@ -2,6 +2,7 @@ import type { RequestHandler } from 'express'
 
 export interface AuthenticatedSession {
   id: string
+  ownerId: number
   csrfHash: string
   expiresAt: Date
 }

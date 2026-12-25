@@ -63,6 +63,10 @@ const menu = [
   { label: 'Barang', icon: 'inventory_2', to: '/products' },
   { label: 'Transaksi', icon: 'swap_vert', to: '/transactions' },
   { label: 'Laporan', icon: 'bar_chart', to: '/reports' },
+  { label: 'Spare Part', icon: 'construction', to: '/spare-parts' },
+  { label: 'Spare Part Transactions', icon: 'swap_horiz', to: '/spare-parts/transactions' },
+  { label: 'Spare Part History', icon: 'history', to: '/spare-parts/movements' },
+  { label: 'Spare Part Usage Report', icon: 'summarize', to: '/spare-parts/reports' },
   { label: 'Production / PO', icon: 'factory', to: '/production' },
   { label: 'Pengaturan', icon: 'settings', to: '/settings' },
 ];

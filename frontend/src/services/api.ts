@@ -23,7 +23,7 @@ export class ApiError extends Error {
 type ApiEnvelope<T> = {
   success?: boolean;
   data?: T;
-  meta?: { total?: number };
+  meta?: { page?: number; limit?: number; total?: number; totalPages?: number };
   error?: { message?: string };
 };
 
@@ -58,7 +58,7 @@ async function requestWithMeta<T>(
   return {
     data: body && typeof body === 'object' && 'data' in body ? body.data : (body as T),
     meta: body && typeof body === 'object' && 'meta' in body ? body.meta : undefined,
-  } as { data: T; meta?: { total?: number } };
+  } as { data: T; meta?: { page?: number; limit?: number; total?: number; totalPages?: number } };
 }
 
 async function request<T>(
@@ -76,6 +76,8 @@ export const api = {
     request<T>(path, { method: 'POST', body: JSON.stringify(body) }),
   put: <T>(path: string, body: unknown) =>
     request<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
+  patch: <T>(path: string, body: unknown) =>
+    request<T>(path, { method: 'PATCH', body: JSON.stringify(body) }),
   delete: (path: string) => request<void>(path, { method: 'DELETE' }),
   auth: {
     login: async (email: string, password: string) => {

@@ -29,3 +29,38 @@ Optional list query: `customerId`, `productId`, and `search` (PO number, SKU, mo
 Body: `{ "productId": 1, "productionOrderId": 1, "type": "OUT", "quantity": 10, "date": "2026-09-27", "doNumber": "DO-001", "note": "Shipment" }`.
 
 `IN` does not require a PO or DO number. `OUT` requires a PO, rejects a PO associated with another product, and rejects operations that would make stock negative. Create and update execute atomically.
+
+## Spare Part Inventory
+
+Spare Part memakai master yang terpisah dari `products` Screw. Semua endpoint berada di balik authentication dan CSRF middleware existing.
+
+Master:
+
+- `GET /api/spare-parts?search=bearing&specification=6204-2RS`
+- `GET /api/spare-parts/:id`
+- `POST /api/spare-parts`
+- `PATCH /api/spare-parts/:id`
+- `GET /api/spare-parts/stock`
+- `GET /api/spare-parts/:id/stock`
+
+Create/update body: `{ "name": "Bearing", "specification": "6204-2RS", "unit": "PCS", "minStock": 2 }`. Nama tidak unique; specification dapat membedakan item.
+
+Movements:
+
+- `GET /api/spare-parts/movements?sparePartId=1&search=bearing&movementType=OUT&from=2026-01-01&to=2026-12-31&page=1&limit=50`
+- `GET /api/spare-parts/:id/movements`
+- `POST /api/spare-parts/movements/in`
+- `POST /api/spare-parts/movements/out`
+- `POST /api/spare-parts/movements/adjustment`
+
+IN/OUT body: `{ "sparePartId": 1, "quantity": 10, "transactionDate": "2026-01-05", "notes": "Receipt" }`.
+
+Adjustment body: `{ "sparePartId": 1, "quantity": 2, "direction": "INCREASE", "transactionDate": "2026-01-05", "notes": "Count correction" }`. `direction` adalah `INCREASE` atau `DECREASE`, dan alasan pada `notes` wajib diisi. Movement rows immutable melalui API; koreksi masa depan sebaiknya dibuat sebagai movement reversal baru.
+
+Movement history mendukung `search` (nama/specification), `movementType`, `sparePartId`, `from`, `to`, `page`, dan `limit` (maksimum 100). Response history menyertakan nama, specification, unit, created-by email, serta `meta.page`, `meta.limit`, `meta.total`, dan `meta.totalPages`. Hasil diurutkan `transaction_date DESC, id DESC`.
+
+Monthly report:
+
+- `GET /api/spare-parts/reports/monthly?year=2026&specification=6204-2RS&search=bearing`
+
+Report hanya menjumlahkan movement `OUT` pada `transaction_date` tahun yang diminta, dengan timezone `Asia/Jakarta`. Response memiliki `january` sampai `december`, `totalUsage`, `averageUsage` (`totalUsage / 12`), dan `totalOutTransactions` (jumlah row OUT, bukan quantity). Bulan tanpa pemakaian bernilai numerik `0`.

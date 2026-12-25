@@ -6,6 +6,9 @@ import { ProductionOrderController } from '../controllers/production-order.contr
 import { TransactionController } from '../controllers/transaction.controller'
 import { createServices } from '../services/services'
 import { requireAuth, requireCsrfForMutation } from '../auth/auth.middleware'
+import { SparePartController } from '../controllers/spare-part.controller'
+import { SparePartMovementController } from '../controllers/spare-part-movement.controller'
+import { SparePartReportController } from '../controllers/spare-part-report.controller'
 
 export function apiRoutes(database: DatabasePool) {
   const services = createServices(database)
@@ -13,6 +16,9 @@ export function apiRoutes(database: DatabasePool) {
   const products = new ProductController(services.products)
   const productionOrders = new ProductionOrderController(services.productionOrders)
   const transactions = new TransactionController(services.transactions)
+  const spareParts = new SparePartController(services.spareParts)
+  const sparePartMovements = new SparePartMovementController(services.sparePartMovements)
+  const sparePartReports = new SparePartReportController(services.sparePartReports)
   const router = Router()
   router.use(requireAuth(database), requireCsrfForMutation)
   router.get('/customers', customers.list)
@@ -35,5 +41,16 @@ export function apiRoutes(database: DatabasePool) {
   router.post('/transactions', transactions.create)
   router.put('/transactions/:id', transactions.update)
   router.delete('/transactions/:id', transactions.delete)
+  router.get('/spare-parts/reports/monthly', sparePartReports.monthly)
+  router.get('/spare-parts/stock', spareParts.list)
+  router.get('/spare-parts/movements', sparePartMovements.list)
+  router.post('/spare-parts/movements/in', sparePartMovements.createIn)
+  router.post('/spare-parts/movements/out', sparePartMovements.createOut)
+  router.post('/spare-parts/movements/adjustment', sparePartMovements.createAdjustment)
+  router.get('/spare-parts/:id/stock', spareParts.stock)
+  router.get('/spare-parts/:id/movements', sparePartMovements.listForPart)
+  router.get('/spare-parts/:id', spareParts.get)
+  router.post('/spare-parts', spareParts.create)
+  router.patch('/spare-parts/:id', spareParts.update)
   return router
 }
