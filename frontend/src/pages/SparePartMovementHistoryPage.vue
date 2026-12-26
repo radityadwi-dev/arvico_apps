@@ -15,6 +15,20 @@
         to="/spare-parts/transactions"
       />
     </div>
+    <q-card v-if="contextActive" flat bordered class="panel q-mb-lg">
+      <q-card-section>
+        <div class="muted">Spare part context</div>
+        <template v-if="contextPart">
+          <strong>{{ contextPart.name }}</strong>
+          <div v-if="contextPart.specification" class="muted">
+            {{ contextPart.specification }}
+          </div>
+        </template>
+        <q-banner v-else rounded class="bg-orange-1 text-orange-10 q-mt-sm">
+          The requested spare part is unavailable. No movements can be shown for this context.
+        </q-banner>
+      </q-card-section>
+    </q-card>
     <q-card flat bordered class="panel">
       <q-card-section class="row q-col-gutter-md items-center">
         <q-input
@@ -31,11 +45,12 @@
           class="col-12 col-md-3"
           outlined
           dense
-          clearable
           emit-value
           map-options
           label="Spare part"
           :options="partOptions"
+          :disable="contextActive"
+          :clearable="!contextActive"
         />
         <q-select
           v-model="movementType"
@@ -101,11 +116,18 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { Notify } from 'quasar';
+import { useRoute } from 'vue-router';
 import { useSparePartStore } from '@/stores/spareParts';
 import type { SparePartMovement } from '@/types/spare-part';
 const store = useSparePartStore();
+const route = useRoute();
 const search = ref('');
-const sparePartId = ref<number | null>(null);
+const contextualSparePartId = computed(() => {
+  const value = route.query.sparePartId;
+  const id = Number(Array.isArray(value) ? value[0] : value);
+  return Number.isInteger(id) && id > 0 ? id : null;
+});
+const sparePartId = ref<number | null>(contextualSparePartId.value);
 const movementType = ref<string | null>(null);
 const from = ref('');
 const to = ref('');
@@ -120,6 +142,12 @@ const partOptions = computed(() =>
     label: `${part.name}${part.specification ? ` — ${part.specification}` : ''}`,
     value: part.id,
   })),
+);
+const contextActive = computed(() => contextualSparePartId.value !== null);
+const contextPart = computed(() =>
+  contextualSparePartId.value === null
+    ? undefined
+    : store.partById(contextualSparePartId.value),
 );
 const columns = [
   {
@@ -180,9 +208,13 @@ watch([sparePartId, from, to, search, movementType], () => {
   pagination.value.page = 1;
   void load();
 });
+watch(contextualSparePartId, (value) => {
+  sparePartId.value = value;
+});
 onMounted(async () => {
   try {
     await store.loadParts();
+    sparePartId.value = contextualSparePartId.value;
     await load();
   } catch (error) {
     Notify.create({

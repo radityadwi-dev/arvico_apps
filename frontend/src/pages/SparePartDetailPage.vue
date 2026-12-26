@@ -15,7 +15,7 @@
         icon="swap_vert"
         label="Record movement"
         no-caps
-        to="/spare-parts/transactions"
+        :to="{ name: 'spare-part-movements', query: { sparePartId: part.id } }"
       />
     </div>
     <q-card v-if="detailLoading" flat bordered class="panel empty-state">
