@@ -169,10 +169,12 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { Notify } from 'quasar';
+import { useRouter } from 'vue-router';
 import { useSparePartStore } from '@/stores/spareParts';
 import SparePartSelector from '@/components/SparePartSelector.vue';
 
 const store = useSparePartStore();
+const router = useRouter();
 const tab = ref('in');
 const saving = ref(false);
 const confirmOpen = ref(false);
@@ -231,6 +233,7 @@ async function submit(action: () => Promise<unknown>) {
     Notify.create({ type: 'positive', message: 'Spare part movement recorded.' });
     form.quantity = 0;
     form.notes = '';
+    await router.push({ name: 'spare-part-movements' });
   } catch (error) {
     Notify.create({
       type: 'negative',
