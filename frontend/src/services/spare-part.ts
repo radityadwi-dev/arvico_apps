@@ -25,7 +25,8 @@ export const sparePartService = {
     const query = new URLSearchParams();
     if (params.search) query.set('search', params.search);
     if (params.specification) query.set('specification', params.specification);
-    return api.getWithMeta<SparePart[]>(`/api/spare-parts${query.size ? `?${query}` : ''}`);
+
+    return api.getWithMeta<SparePart[]>(`/api/spare-parts/stock${query.size ? `?${query}` : ''}`);
   },
   get: (id: number) => api.get<SparePart>(`/api/spare-parts/${id}`),
   create: (input: SparePartInput) => api.post<SparePart>('/api/spare-parts', input),
