@@ -10,9 +10,10 @@
         unelevated
         color="primary"
         icon="add"
-        label="Record movement"
+        :label="contextActive ? '+ New Spare Part Transaction' : 'Record movement'"
         no-caps
-        to="/spare-parts/transactions"
+        :to="transactionTarget"
+        :disable="contextActive && !contextPart"
       />
     </div>
     <q-card v-if="contextActive" flat bordered class="panel q-mb-lg">
@@ -22,6 +23,10 @@
           <strong>{{ contextPart.name }}</strong>
           <div v-if="contextPart.specification" class="muted">
             {{ contextPart.specification }}
+          </div>
+          <div class="q-mt-sm">
+            Current stock:
+            <strong>{{ formatNumber(contextPart.currentStock) }} {{ contextPart.unit }}</strong>
           </div>
         </template>
         <q-banner v-else rounded class="bg-orange-1 text-orange-10 q-mt-sm">
@@ -148,6 +153,14 @@ const contextPart = computed(() =>
   contextualSparePartId.value === null
     ? undefined
     : store.partById(contextualSparePartId.value),
+);
+const transactionTarget = computed(() =>
+  contextualSparePartId.value === null
+    ? { name: 'spare-part-transactions' }
+    : {
+        name: 'spare-part-transactions',
+        query: { sparePartId: contextualSparePartId.value },
+      },
 );
 const columns = [
   {

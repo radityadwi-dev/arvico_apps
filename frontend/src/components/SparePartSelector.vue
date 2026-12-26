@@ -9,6 +9,7 @@
     option-label="label"
     option-value="value"
     label="Spare part *"
+    :disable="disabled"
     :options="filteredOptions"
     :rules="[requiredRule]"
     @filter="filterOptions"
@@ -26,7 +27,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { SparePart } from '@/types/spare-part';
-const props = defineProps<{ modelValue: number | null; parts: SparePart[] }>();
+const props = defineProps<{
+  modelValue: number | null;
+  parts: SparePart[];
+  disabled?: boolean;
+}>();
 const emit = defineEmits<{ 'update:modelValue': [value: number | null] }>();
 const value = computed({
   get: () => props.modelValue,

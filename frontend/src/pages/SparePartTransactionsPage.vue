@@ -12,9 +12,28 @@
         icon="history"
         label="Movement history"
         no-caps
-        to="/spare-parts/movements"
+        :to="historyTarget"
       />
     </div>
+    <q-card v-if="contextActive" flat bordered class="panel q-mb-lg">
+      <q-card-section>
+        <div class="muted">Spare part context</div>
+        <template v-if="contextPart">
+          <strong>{{ contextPart.name }}</strong>
+          <div v-if="contextPart.specification" class="muted">
+            {{ contextPart.specification }}
+          </div>
+          <div class="q-mt-sm">
+            Current stock:
+            <strong>{{ formatNumber(contextPart.currentStock) }} {{ contextPart.unit }}</strong>
+          </div>
+        </template>
+        <q-banner v-else rounded class="bg-orange-1 text-orange-10 q-mt-sm">
+          The requested spare part is unavailable. Return to movement history and choose a valid
+          spare part.
+        </q-banner>
+      </q-card-section>
+    </q-card>
     <q-card flat bordered class="panel form-card">
       <q-tabs
         v-model="tab"
@@ -33,7 +52,10 @@
       <q-tab-panels v-model="tab" animated>
         <q-tab-panel name="in"
           ><q-form @submit.prevent="submitIn" class="q-gutter-y-md"
-            ><SparePartSelector v-model="form.sparePartId" :parts="store.parts" /><q-input
+            ><SparePartSelector
+              v-model="form.sparePartId"
+              :parts="store.parts"
+              :disabled="contextActive || saving" /><q-input
               v-model.number="form.quantity"
               outlined
               type="number"
@@ -63,7 +85,10 @@
         ></q-tab-panel>
         <q-tab-panel name="out"
           ><q-form @submit.prevent="submitOut" class="q-gutter-y-md"
-            ><SparePartSelector v-model="form.sparePartId" :parts="store.parts" />
+            ><SparePartSelector
+              v-model="form.sparePartId"
+              :parts="store.parts"
+              :disabled="contextActive || saving" />
             <div v-if="selectedPart" class="transaction-stock">
               Current stock
               <strong>{{ formatNumber(selectedPart.currentStock) }} {{ selectedPart.unit }}</strong>
@@ -98,7 +123,10 @@
         ></q-tab-panel>
         <q-tab-panel name="adjustment"
           ><q-form @submit.prevent="openAdjustmentConfirmation" class="q-gutter-y-md"
-            ><SparePartSelector v-model="form.sparePartId" :parts="store.parts" />
+            ><SparePartSelector
+              v-model="form.sparePartId"
+              :parts="store.parts"
+              :disabled="contextActive || saving" />
             <div v-if="selectedPart" class="transaction-stock">
               Current stock
               <strong>{{ formatNumber(selectedPart.currentStock) }} {{ selectedPart.unit }}</strong>
@@ -167,13 +195,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { Notify } from 'quasar';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useSparePartStore } from '@/stores/spareParts';
 import SparePartSelector from '@/components/SparePartSelector.vue';
 
 const store = useSparePartStore();
+const route = useRoute();
 const router = useRouter();
 const tab = ref('in');
 const saving = ref(false);
@@ -185,12 +214,26 @@ const form = reactive({
   transactionDate: new Date().toISOString().slice(0, 10),
   notes: '',
 });
+const querySparePartId = computed(() => {
+  const value = route.query.sparePartId;
+  const id = Number(Array.isArray(value) ? value[0] : value);
+  return Number.isInteger(id) && id > 0 ? id : null;
+});
+const contextActive = computed(() => querySparePartId.value !== null);
+const contextPart = computed(() =>
+  querySparePartId.value === null ? undefined : store.partById(querySparePartId.value),
+);
 const directionOptions = [
   { label: 'Increase', value: 'INCREASE' },
   { label: 'Decrease', value: 'DECREASE' },
 ];
 const selectedPart = computed(() =>
   form.sparePartId ? store.partById(form.sparePartId) : undefined,
+);
+const historyTarget = computed(() =>
+  querySparePartId.value === null
+    ? { name: 'spare-part-movements' }
+    : { name: 'spare-part-movements', query: { sparePartId: querySparePartId.value } },
 );
 const formatNumber = (value: number) => value.toLocaleString('id-ID', { maximumFractionDigits: 3 });
 const requiredRule = (value: unknown) =>
@@ -227,13 +270,14 @@ async function submitAdjustment() {
   );
 }
 async function submit(action: () => Promise<unknown>) {
+  if (contextActive.value && !contextPart.value) return;
   saving.value = true;
   try {
     await action();
     Notify.create({ type: 'positive', message: 'Spare part movement recorded.' });
     form.quantity = 0;
     form.notes = '';
-    await router.push({ name: 'spare-part-movements' });
+    await router.push(historyTarget.value);
   } catch (error) {
     Notify.create({
       type: 'negative',
@@ -243,6 +287,13 @@ async function submit(action: () => Promise<unknown>) {
     saving.value = false;
   }
 }
+watch(
+  querySparePartId,
+  (value) => {
+    form.sparePartId = value;
+  },
+  { immediate: true },
+);
 onMounted(async () => {
   try {
     await store.loadParts();
